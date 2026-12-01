@@ -84,8 +84,9 @@ describe("the console map and the route tree agree", () => {
   });
 
   it("opens a page that exists from every rail row (no dead link)", () => {
+    /* A lane of the queue (`/admin/queue?tab=reports`) opens the queue's page. */
     const dead = ADMIN_NAV.filter((item) => item.href.startsWith("/admin"))
-      .filter((item) => !staticRoutes.includes(item.href))
+      .filter((item) => !staticRoutes.includes(item.href.split("?")[0]!))
       .map((item) => item.href);
     expect(dead).toEqual([]);
   });
@@ -192,7 +193,7 @@ describe("the console map and the route tree agree", () => {
 
   it("opens a page the app serves from every row, inside the console and out", () => {
     const dead = ADMIN_NAV.filter((item) => item.href.startsWith("/admin"))
-      .filter((item) => !appRoutes.has(item.href))
+      .filter((item) => !appRoutes.has(item.href.split("?")[0]!))
       .map((item) => item.href);
     expect(dead, `the menu points at a console page that does not exist: ${dead.join(", ")}`).toEqual([]);
     /* The one row outside the console: the members' own help centre. */

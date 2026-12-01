@@ -19,6 +19,12 @@ export type PaletteDesk = {
   label: string;
   /** What the desk is for, one line. Empty where nobody has written one. */
   lede: string;
+  /**
+   * The desk's own name where the rail calls it something else (the Review
+   * group's "ID checks (KYC)" is the "Verification" desk), so typing either
+   * finds it. Optional: a desk with one name carries none.
+   */
+  aka?: string;
   /** Work waiting on this desk right now, 0 when it carries no queue. */
   count: number;
   /** The `g` then letter shortcut that reaches it, if the console has one. */
@@ -64,6 +70,7 @@ export function deskIndex({
       href: item.href,
       label: labelFor(item, shell),
       lede: ledes[item.key] ?? "",
+      ...(item.alias ? { aka: labelFor({ ...item, alias: "" }, shell) } : {}),
       count: countFor(item, counts as Record<string, number>),
       jump: byHref.get(item.href) ?? null,
       icon: item.icon,
@@ -92,13 +99,11 @@ export function rankDesks(index: readonly PaletteDesk[], query: string, limit = 
   }
   const scored: { desk: PaletteDesk; score: number; at: number }[] = [];
   index.forEach((desk, at) => {
-    const label = fold(desk.label);
     const lede = fold(desk.lede);
-    let score = 0;
-    if (label.startsWith(q)) score = 4;
-    else if (label.split(/[\s/-]+/).some((word) => word.startsWith(q))) score = 3;
-    else if (label.includes(q)) score = 2;
-    else if (lede.includes(q)) score = 1;
+    const byName = (name: string): number =>
+      name.startsWith(q) ? 4 : name.split(/[\s/()-]+/).some((word) => word.startsWith(q)) ? 3 : name.includes(q) ? 2 : 0;
+    let score = Math.max(byName(fold(desk.label)), desk.aka ? byName(fold(desk.aka)) : 0);
+    if (score === 0 && lede.includes(q)) score = 1;
     if (score > 0) scored.push({ desk, score, at });
   });
   /* The same address is one place: Moderation and Around open the same desk. */

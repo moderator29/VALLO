@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ADDRESS_PROOF_MAX_AGE_DAYS, type KycSubjectView } from "@/lib/admin/kyc-queries";
 import type { AdminUi } from "../_components/ui";
 import {
@@ -69,9 +70,20 @@ export function SubjectCard({
         </h3>
         <span className="nf-badge nf-badge--brand nf-numeric">Tier {subject.tier}</span>
         {subject.applicationReference ? (
-          <span className="font-mono text-[length:var(--nf-text-overline)] text-[var(--nf-content-muted)]">
-            {subject.applicationReference}
-          </span>
+          /* The application's own review screen (1 December 2026): everything
+             they entered, beside the documents decided here. */
+          subject.applicationId ? (
+            <Link
+              href={`/admin/agents/${subject.applicationId}`}
+              className="font-mono text-[length:var(--nf-text-overline)] text-[var(--nf-content-link)] underline"
+            >
+              {subject.applicationReference}
+            </Link>
+          ) : (
+            <span className="font-mono text-[length:var(--nf-text-overline)] text-[var(--nf-content-muted)]">
+              {subject.applicationReference}
+            </span>
+          )
         ) : (
           /* Filed from /verification with no application behind it: the
              document row carries its uploader and nothing else. */

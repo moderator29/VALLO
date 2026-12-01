@@ -24,7 +24,7 @@ async function requireOperator(): Promise<AdminAccess> {
   return last;
 }
 import { reviewAgentApplication, reviewListing, setTicketStatus } from "./actions";
-import { claimIsLive, probablyNotAPerson, readItemKey, readViewFilters, viewHref, type QueueKind } from "./queue-desk";
+import { claimIsLive, itemReviewHref, probablyNotAPerson, readItemKey, readViewFilters, viewHref, type QueueKind } from "./queue-desk";
 
 /**
  * THE QUEUE DESK'S VERBS. V-89.
@@ -62,6 +62,12 @@ export async function takeRow(formData: FormData): Promise<void> {
     outcome = !error && status === "ok" ? "taken" : status === "taken" ? "held" : "failed";
   }
   revalidatePath("/admin/queue");
+  /* Taking a row is starting work on it, so it opens the row's own review
+     screen (1 December 2026). The founder took an application and landed back
+     on the list with nothing in front of him. A row somebody else holds, or a
+     take that failed, goes back to the queue with the banner that says so. */
+  const open = item && outcome === "taken" ? itemReviewHref(item.kind, item.id) : null;
+  if (open) redirect(`${open}${open.includes("?") ? "&" : "?"}claim=taken`);
   redirect(back(formData, { claim: outcome }));
 }
 

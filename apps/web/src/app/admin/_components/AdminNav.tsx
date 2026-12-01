@@ -126,7 +126,8 @@ export function AdminRail({
             (total, key) => total + (counts[key] ?? 0),
             0,
           );
-          const open = group.key === openGroup || group.key === "g-overview" || group.key === "g-my-desk";
+          /* Review is open by default too (1 December 2026): it is the work. */
+          const open = group.key === openGroup || group.key === "g-overview" || group.key === "g-review" || group.key === "g-my-desk";
           return (
             <li key={group.key}>
               <details className="nf-admin-nav__group" open={open || undefined} data-group={group.key}>

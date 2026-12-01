@@ -9,6 +9,7 @@ import { Constants, type Database } from "../supabase/database.types";
 import { documentMedia, type DocumentMedia } from "./documents";
 import { countReferralWork } from "./reads/referrals";
 import { requireAdmin, requireConsole } from "./guard";
+import { reportSubjects } from "./self-review";
 import type { StaffScope } from "./guard";
 import { qualityChecks, type QualityCheck } from "./listing-checks";
 import {
@@ -656,7 +657,15 @@ export async function getReports(
  * same shape as a row of `getReports`, with the reporter's and the closer's
  * names resolved the same way.
  */
-export async function getReport(id: string): Promise<AdminRead<(ReportView & { reporterId: string }) | null>> {
+export type ReportDetail = ReportView & {
+  reporterId: string;
+  /** The people the report is about (`reportSubjects`), or null when that could not be read. */
+  subjectIds: string[] | null;
+  /** Other reports about the same thing, newest first, at most ten. */
+  others: { id: string; category: string | null; status: ReportView["status"]; createdAt: string }[];
+};
+
+export async function getReport(id: string): Promise<AdminRead<ReportDetail | null>> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { state: "ok", data: null };
   const admin = await adminClient("moderation");
   if (!admin) return UNAVAILABLE;
@@ -677,11 +686,29 @@ export async function getReport(id: string): Promise<AdminRead<(ReportView & { r
         if (profile.display_name) names.set(profile.id, profile.display_name);
       }
     }
+    const [subjectIds, others] = await Promise.all([
+      reportSubjects(admin as unknown as SupabaseClient, row.target_type, row.target_id).catch(() => null),
+      admin
+        .from("reports")
+        .select("id, category, status, created_at")
+        .eq("target_type", row.target_type)
+        .eq("target_id", row.target_id)
+        .neq("id", row.id)
+        .order("created_at", { ascending: false })
+        .limit(10),
+    ]);
     return {
       state: "ok",
       data: {
         id: row.id,
         reporterId: row.reporter_id,
+        subjectIds,
+        others: (others.data ?? []).map((other) => ({
+          id: other.id,
+          category: other.category,
+          status: other.status,
+          createdAt: other.created_at,
+        })),
         reporterName: names.get(row.reporter_id) ?? "A Vallo member",
         targetType: row.target_type,
         targetId: row.target_id,

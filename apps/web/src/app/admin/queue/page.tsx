@@ -25,6 +25,7 @@ import {
   claimIsLive,
   clockFor,
   gradeFor,
+  itemReviewHref,
   probablyNotAPerson,
   reportWeight,
   viewHref,
@@ -65,8 +66,8 @@ export const dynamic = "force-dynamic";
  * submissions, agent applications, reports, support tickets and message
  * flags), each read under the same admin gate the desks use, mapped onto one
  * row shape and ordered newest first. Every count on a tab is the live
- * count from `getQueueCounts`; every View goes to the desk that clears the
- * row. Nothing is invented and nothing here can act on a row: the decision
+ * count from `getQueueCounts`; every View opens the row's own review screen
+ * (`itemReviewHref`, 1 December 2026), never a desk searched by a word. Nothing is invented and nothing here can act on a row: the decision
  * controls stay on the desks, which is where the audit log expects them.
  *
  * `?tab=` narrows to one kind; `?q=` runs the search each desk already has.
@@ -285,7 +286,7 @@ export default async function AdminQueuePage({
         status: listing.status,
         statusLabel: ui.statusLabel(listing.status),
         submitted: ui.when(listing.submittedAt ?? listing.createdAt),
-        href: `/admin/listings?q=${encodeURIComponent(listing.title)}`,
+        href: itemReviewHref("listing", listing.id) ?? undefined,
         at: listing.submittedAt ?? listing.createdAt,
       });
     }
@@ -310,7 +311,7 @@ export default async function AdminQueuePage({
         status: application.status,
         statusLabel: ui.statusLabel(application.status),
         submitted: ui.when(application.submittedAt ?? application.createdAt),
-        href: `/admin/agents?q=${encodeURIComponent(application.reference)}`,
+        href: itemReviewHref("application", application.id) ?? undefined,
         at: application.submittedAt ?? application.createdAt,
       });
     }
@@ -333,7 +334,7 @@ export default async function AdminQueuePage({
         status: report.status,
         statusLabel: ui.statusLabel(report.status),
         submitted: ui.when(report.createdAt),
-        href: `/admin/queue?tab=reports&q=${encodeURIComponent(report.reason.slice(0, 40))}`,
+        href: itemReviewHref("report", report.id) ?? undefined,
         at: report.createdAt,
       });
     }
@@ -359,7 +360,7 @@ export default async function AdminQueuePage({
         status: ticket.status,
         statusLabel: ui.statusLabel(ticket.status),
         submitted: ui.when(ticket.createdAt),
-        href: `/admin/support?ticket=${ticket.id}`,
+        href: itemReviewHref("ticket", ticket.id) ?? undefined,
         at: ticket.createdAt,
       });
     }
@@ -633,7 +634,7 @@ export default async function AdminQueuePage({
       )}
 
       <p className="nf-caption mt-inline">
-        Showing {shown.length} across {tab === "all" ? "five queues" : "this queue"}, what falls due first at the top. Every View opens the desk that decides it.
+        Showing {shown.length} across {tab === "all" ? "five queues" : "this queue"}, what falls due first at the top. Every row opens its own review screen, with everything about it and the decision; Take it opens it too and marks it yours.
       </p>
 
       {/* V-89: saved views, the operator's own and the desk's shared ones. */}

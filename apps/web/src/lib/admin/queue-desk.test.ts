@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byDue, claimIsLive, clockFor, gradeFor, probablyNotAPerson, readItemKey, readViewFilters, reportWeight, viewHref } from "./queue-desk";
+import { byDue, claimIsLive, clockFor, gradeFor, probablyNotAPerson, readItemKey, readViewFilters, reportWeight, viewHref, itemReviewHref } from "./queue-desk";
 
 const NOW = new Date("2026-09-24T12:00:00Z");
 
@@ -65,5 +65,20 @@ describe("saved views and bulk keys", () => {
     expect(readItemKey("report:3653d202-e498-4db0-ab71-882649f7f446")).toEqual({ kind: "report", id: "3653d202-e498-4db0-ab71-882649f7f446" });
     expect(readItemKey("wallet:3653d202-e498-4db0-ab71-882649f7f446")).toBeNull();
     expect(readItemKey("report:1 or 1=1")).toBeNull();
+  });
+});
+
+/* 1 December 2026: the founder tapped a row and met "Nothing matched that". */
+describe("where a queue row opens", () => {
+  const id = "511a42a7-92d6-43f3-a3d3-28b2bb5dec9b";
+  it("opens each kind on its own review screen, never a desk searched by a word", () => {
+    expect(itemReviewHref("application", id)).toBe(`/admin/agents/${id}`);
+    expect(itemReviewHref("listing", id)).toBe(`/admin/listings/${id}`);
+    expect(itemReviewHref("report", id)).toBe(`/admin/queue/reports/${id}`);
+    expect(itemReviewHref("ticket", id)).toBe(`/admin/support?ticket=${id}`);
+    expect(itemReviewHref("flag", id)).toBe(null);
+    for (const kind of ["application", "listing", "report", "ticket"] as const) {
+      expect(itemReviewHref(kind, id)).not.toContain("?q=");
+    }
   });
 });

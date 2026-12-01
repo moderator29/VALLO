@@ -32,7 +32,8 @@ describe("the desk map", () => {
   it("is every desk the rail lists, with the rail's own name, address and group", () => {
     expect(DESK_MAP.length).toBeGreaterThan(60);
     const listings = DESK_MAP.find((d) => d.key === "listings");
-    expect(listings).toMatchObject({ label: "Listings", href: "/admin/listings", group: "Departments" });
+    /* Listings sits in the Review group since 1 December 2026. */
+    expect(listings).toMatchObject({ label: "Listings", href: "/admin/listings", group: "Review" });
     expect(listings!.purpose.length).toBeGreaterThan(20);
     for (const desk of DESK_MAP) expect(desk.href.startsWith("/"), desk.key).toBe(true);
   });

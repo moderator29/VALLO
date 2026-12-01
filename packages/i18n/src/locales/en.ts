@@ -3967,7 +3967,7 @@ export const en = {
       termsAgreed: "Agreed to the platform terms",
       termsNotAgreed: "Not agreed",
       approve: "Approve",
-      requestChanges: "Request changes",
+      requestChanges: "Ask for more information",
       reject: "Reject",
       approveSheet: {
         title: "Approve {name}?",

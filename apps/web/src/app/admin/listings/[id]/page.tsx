@@ -16,6 +16,9 @@ import { PropertyMatchPanel } from "./PropertyMatchPanel";
 import { FeeAcceptancePanel } from "./FeeAcceptancePanel";
 import { isListingSection, loadListingReview } from "./review-data";
 import { listingHubHref, listingSectionLinks } from "./section-links";
+import { BannerOnArrival } from "@/components/ui/BannerOnArrival";
+import { getListingMandates, mandateStep } from "@/lib/admin/reads/listings";
+import { GoLiveSteps } from "./GoLiveSteps";
 import "../../_review/review.css";
 
 export const metadata: Metadata = {
@@ -73,11 +76,21 @@ export default async function ListingUnderReviewPage({
   const hubHref = listingHubHref(found.id, raw);
   const tabParam = typeof raw.tab === "string" ? raw.tab : "";
   const tab = isListingSection(tabParam) ? tabParam : "photos";
-  const identity = extra?.lister?.userId ? await listerIdentityStatus(extra.lister.userId) : null;
+  const [identity, mandateRead] = await Promise.all([
+    extra?.lister?.userId ? listerIdentityStatus(extra.lister.userId) : Promise.resolve(null),
+    getListingMandates(found.id),
+  ]);
+  /* 1 December 2026: where it stands on each step to go live, the owner's
+     mandate among them (`GoLiveSteps`). */
+  const mandates = mandateRead.state === "ok" ? mandateRead.data : null;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+  const step = mandates ? mandateStep(mandates.listingRole, mandates.mandates, today) : null;
+  const claimed = typeof raw.claim === "string" && raw.claim === "taken";
 
   return (
     <>
       <LiveRefresh seconds={30} />
+      <BannerOnArrival message={claimed ? t.platform.queueDesk.claimTaken : null} />
       <ListingReview
         listing={found}
         extras={extra}
@@ -134,6 +147,7 @@ export default async function ListingUnderReviewPage({
               </Panel>
             ) : decidable ? (
               <>
+              <GoLiveSteps status={found.status} mandates={mandates} step={step} day={ui.day} copy={t.complianceBeneficialOwnership} />
               {identity ? <IdentityRow identity={identity} /> : null}
               <ReviewActionBar
                 listingId={found.id}

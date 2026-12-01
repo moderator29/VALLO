@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ADMIN_GROUPS, ADMIN_NAV, activeGroupKey, activeItemKey, groupItems } from "./nav";
+import { ADMIN_GROUPS, ADMIN_NAV, activeGroupKey, activeItemKey, groupItems, groupsFor, labelFor } from "./nav";
 
 /**
  * THE RAIL'S GROUPS (My Desk brief, 10 November 2026): each destination sits
@@ -27,9 +27,9 @@ const routes = pages(APP).map((file) => {
 const all = ADMIN_GROUPS.flatMap(groupItems);
 
 describe("the rail's groups", () => {
-  it("are the eight the brief names, in order", () => {
+  it("are the eight the brief names, in order, and Review after Overview (1 December 2026)", () => {
     expect(ADMIN_GROUPS.map((g) => g.label)).toEqual([
-      "Overview", "My Desk", "Staff and Access", "Operations", "Departments", "Intelligence", "Knowledge Centre", "Settings",
+      "Overview", "Review", "My Desk", "Staff and Access", "Operations", "Departments", "Intelligence", "Knowledge Centre", "Settings",
     ]);
   });
 
@@ -46,7 +46,8 @@ describe("the rail's groups", () => {
   });
 
   it("open a page that exists from every href", () => {
-    const dead = all.filter((i) => !routes.includes(i.href)).map((i) => i.href);
+    /* A lane of the queue (`/admin/queue?tab=reports`) opens the queue's page. */
+    const dead = all.filter((i) => !routes.includes(i.href.split("?")[0]!)).map((i) => i.href);
     expect(dead).toEqual([]);
   });
 
@@ -73,5 +74,44 @@ describe("the rail's groups", () => {
       expect(activeItemKey(`/admin/${desk}`), desk).toBe(desk);
     }
     expect(activeItemKey("/admin")).toBe("overview");
+  });
+});
+
+describe("the Review group (1 December 2026)", () => {
+  const review = ADMIN_GROUPS.find((g) => g.key === "g-review")!;
+  it("holds every queue that waits on a yes or a no, each with a live count", () => {
+    const items = groupItems(review);
+    expect(items.map((i) => i.href)).toEqual([
+      "/admin/agents",
+      "/admin/listings",
+      "/admin/businesses",
+      "/admin/queue?tab=reports",
+      "/admin/support",
+      "/admin/kyc",
+    ]);
+    for (const item of items) expect(item.countKeys?.length, item.key).toBeGreaterThan(0);
+  });
+  it("names them the way the founder does", () => {
+    expect(groupItems(review).map((i) => labelFor(i))).toEqual([
+      "Agent applications",
+      "Listings",
+      "Businesses (hotels and restaurants)",
+      "Reports",
+      "Support",
+      "ID checks (KYC)",
+    ]);
+  });
+  it("lights the review group on an item's own review screen", () => {
+    expect(activeGroupKey("/admin/agents/00000000-0000-4000-8000-000000000001")).toBe("g-review");
+    expect(activeItemKey("/admin/agents/00000000-0000-4000-8000-000000000001")).toBe("applications");
+    expect(activeGroupKey("/admin/listings/00000000-0000-4000-8000-000000000001")).toBe("g-review");
+  });
+  it("shows a staff member only the review rows their access opens", () => {
+    const support = groupsFor({ isAdmin: false, isSuperAdmin: false, scopes: ["support"] }).find((g) => g.key === "g-review");
+    expect(support && groupItems(support).map((i) => i.href)).toEqual(["/admin/support"]);
+    const kyc = groupsFor({ isAdmin: false, isSuperAdmin: false, scopes: ["kyc_review"] }).find((g) => g.key === "g-review");
+    expect(kyc && groupItems(kyc).map((i) => i.href)).toEqual(["/admin/agents", "/admin/businesses", "/admin/kyc"]);
+    const owner = groupsFor({ isAdmin: true, isSuperAdmin: true, scopes: [] }).find((g) => g.key === "g-review");
+    expect(owner && groupItems(owner)).toHaveLength(6);
   });
 });

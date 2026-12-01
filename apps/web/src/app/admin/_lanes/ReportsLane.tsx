@@ -22,7 +22,7 @@ import { PageHead } from "../_components/panels";
 import { QueueTable, shortRef, type QueueRowData } from "../_components/QueueTable";
 import { gradeForReportCategory } from "@/lib/trust/standards";
 import { dueChip } from "../_components/due";
-import { getOpenContestsByReport, type ContestView } from "@/lib/admin/reads/review-contests";
+import type { ContestView } from "@/lib/admin/reads/review-contests";
 import { ContestDecision } from "./ContestDecision";
 
 /* V-88: this was the /admin/reports desk; it is the Reports lane of the
@@ -56,7 +56,7 @@ const REASON_WORD: Record<(typeof REPORT_CATEGORIES)[number], string> = {
  * and anything unsafe carry four hours, the rest carry a day. A closed row says
  * who closed it.
  */
-function ReportCard({
+export function ReportCard({
   report,
   copy,
   common,
@@ -225,9 +225,6 @@ export async function ReportsLane({
      have just paged past. `queueNarrowed` itself deliberately ignores the
      offset, because the Clear control is about the filters. */
   const narrowed = queueNarrowed(query) || (query.offset ?? 0) > 0;
-  const contests = await getOpenContestsByReport(
-    open.filter((report) => report.targetType === "review").map((report) => report.id),
-  );
   const noMatch = queueNoMatch(common);
 
   return (
@@ -294,14 +291,7 @@ export async function ReportsLane({
             <QueueTable
           heads={t.uiCommon.console.table}
           label="Reports"
-          rows={open.map((report) => ({
-            ...reportRow(report, ui),
-            children: (
-              <ul className="nf-queue-list">
-                <ReportCard key={report.id} report={report} copy={copy} common={common} ui={ui} contest={contests.get(report.id)} />
-              </ul>
-            ),
-          }))}
+          rows={open.map((report) => reportRow(report, ui))}
         />
           )}
 
@@ -311,14 +301,7 @@ export async function ReportsLane({
               <QueueTable
           heads={t.uiCommon.console.table}
           label="Reports"
-          rows={closed.map((report) => ({
-            ...reportRow(report, ui),
-            children: (
-              <ul className="nf-queue-list">
-                <ReportCard key={report.id} report={report} copy={copy} common={common} ui={ui} />
-              </ul>
-            ),
-          }))}
+          rows={closed.map((report) => reportRow(report, ui))}
         />
             </section>
           )}
@@ -340,6 +323,8 @@ export async function ReportsLane({
 function reportRow(report: ReportView, ui: AdminUi): QueueRowData {
   return {
     id: report.id,
+    /* Its own review screen (1 December 2026), the same one the queue opens. */
+    href: `/admin/queue/reports/${report.id}`,
     reference: shortRef("RPT", report.id),
     type: "Report",
     icon: "flag",

@@ -88,6 +88,7 @@ export function StaffFrame({
   name,
   escalate,
   escalationsWaiting = 0,
+  counts = {},
   children,
 }: {
   staff: StaffAccess;
@@ -100,6 +101,8 @@ export function StaffFrame({
   escalate?: ReactNode;
   /** How many escalations wait on this person, for the count on the Escalations link. */
   escalationsWaiting?: number;
+  /** The live queue counts (`getQueueCounts`), for the figure beside each desk that carries one. */
+  counts?: Readonly<Record<string, number | undefined>>;
   children: ReactNode;
 }) {
   return (
@@ -198,7 +201,7 @@ export function StaffFrame({
       {/* On a phone the full map of what this access opens follows the desk
           (`.nf-staff-frame` in admin.css) rather than standing between the
           operator and the work; from 1024 it stays above, as it was. */}
-      {staff.handbookAcknowledged ? <StaffMenu staff={staff} /> : null}
+      {staff.handbookAcknowledged ? <StaffMenu staff={staff} counts={counts} /> : null}
       <div className="nf-staff-frame__work mt-block">{children}</div>
     </div>
   );
@@ -231,7 +234,7 @@ export function viewerFor(staff: StaffAccess): NavViewer {
  * their access does not open, and a group left with nothing in it is not
  * drawn. The desks still ask the database again, every time.
  */
-function StaffMenu({ staff }: { staff: StaffAccess }) {
+function StaffMenu({ staff, counts }: { staff: StaffAccess; counts: Readonly<Record<string, number | undefined>> }) {
   const groups: AdminGroup[] = groupsFor(viewerFor(staff));
   if (groups.length === 0) return null;
   return (
@@ -246,13 +249,25 @@ function StaffMenu({ staff }: { staff: StaffAccess }) {
             <p className="nf-caption text-[var(--nf-content-secondary)]">{group.label}</p>
             <ul className="mt-3xs flex flex-wrap gap-xs">
               {group.sections.flatMap((section) =>
-                section.items.map((item) => (
-                  <li key={item.key}>
-                    <Link className="nf-btn nf-btn--glass nf-btn--sm" href={item.href}>
-                      {labelFor(item)}
-                    </Link>
-                  </li>
-                )),
+                section.items.map((item) => {
+                  const waiting = (item.countKeys ?? []).reduce((total, key) => total + (counts[key] ?? 0), 0);
+                  return (
+                    <li key={item.key}>
+                      <Link
+                        className="nf-btn nf-btn--glass nf-btn--sm"
+                        href={item.href}
+                        aria-label={waiting > 0 ? `${labelFor(item)}, ${waiting} waiting` : undefined}
+                      >
+                        {labelFor(item)}
+                        {waiting > 0 ? (
+                          <span className="nf-admin-nav__count" aria-hidden="true">
+                            {waiting}
+                          </span>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                }),
               )}
             </ul>
           </div>

@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../supabase/database.types";
 import { createAdminClient } from "../../supabase/admin";
+import { documentMedia, type DocumentMedia } from "../documents";
 import { requireAdmin } from "../guard";
 import { getPersonTiers } from "./shared";
 
@@ -591,6 +592,84 @@ export async function getMandateQueue(): Promise<Read<MandateQueue>> {
   } catch {
     return UNAVAILABLE;
   }
+}
+
+/* ------------------------------------------------- one listing's mandate */
+
+/**
+ * WHERE ONE LISTING STANDS ON THE OWNER'S MANDATE (1 December 2026).
+ *
+ * The founder's review screen has to say plainly that an agent's or a firm's
+ * listing cannot go live without the owner's written mandate, filed, approved
+ * and in date: the rule `private.listing_has_live_mandate` enforces through
+ * the publish gate, and `heldReasons` in `lib/admin/actions.ts` repeats word
+ * for word. `mandateStep` below reads the same three conditions (approved, not
+ * superseded, not expired on the Lagos calendar) off these rows, so the screen
+ * and the gate cannot disagree about what "live" means.
+ */
+export type ListingMandates = {
+  /** `listings.listing_role`: owner, agent or firm. Null on an older row. */
+  listingRole: string | null;
+  /** Every mandate filed against the listing, newest first. */
+  mandates: (MandateRow & { document: { id: string; media: DocumentMedia } | null })[];
+};
+
+export async function getListingMandates(listingId: string): Promise<Read<ListingMandates | null>> {
+  const db = await adminDb();
+  if (!db) return UNAVAILABLE;
+  try {
+    const [listing, mandates] = await Promise.all([
+      db.from("listings").select("listing_role").eq("id", listingId).maybeSingle(),
+      db.from("listing_mandates").select(MANDATE_COLUMNS).eq("listing_id", listingId).order("created_at", { ascending: false }).limit(20),
+    ]);
+    if (listing.error || mandates.error) return UNAVAILABLE;
+    if (!listing.data) return { state: "ok", data: null };
+    const rows = (mandates.data ?? []) as unknown as MandateDbRow[];
+    /* How each mandate's paper is drawn (image or PDF), from its stored path.
+       The bytes come from `/api/documents/<id>`, which the listing desk may open
+       for a mandate filed against a listing and nothing else. */
+    const documentIds = rows.map((row) => row.document_id).filter((id): id is string => Boolean(id));
+    const media = new Map<string, DocumentMedia>();
+    if (documentIds.length > 0) {
+      const { data: docs } = await db.from("agent_documents").select("id, storage_path").in("id", documentIds);
+      for (const doc of docs ?? []) media.set(doc.id, documentMedia(doc.storage_path));
+    }
+    return {
+      state: "ok",
+      data: {
+        listingRole: (listing.data as { listing_role: string | null }).listing_role ?? null,
+        mandates: rows.map((row) => ({
+          ...toMandateRow(row),
+          document: row.document_id ? { id: row.document_id, media: media.get(row.document_id) ?? "file" } : null,
+        })),
+      },
+    };
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+export type MandateStep =
+  | { state: "not_needed" }
+  | { state: "live"; mandate: MandateRow }
+  | { state: "pending"; mandate: MandateRow }
+  | { state: "rejected"; mandate: MandateRow }
+  | { state: "expired"; mandate: MandateRow }
+  | { state: "missing" };
+
+/** Pure: the mandate step of going live, for a listing role and its mandates (newest first). */
+export function mandateStep(listingRole: string | null, mandates: readonly MandateRow[], today: string): MandateStep {
+  if (listingRole !== "agent" && listingRole !== "firm") return { state: "not_needed" };
+  const current = mandates.filter((row) => !row.supersededAt);
+  const live = current.find((row) => row.status === "approved" && !mandateExpired(row.expiresOn, today));
+  if (live) return { state: "live", mandate: live };
+  const pending = current.find((row) => row.status === "pending");
+  if (pending) return { state: "pending", mandate: pending };
+  const expired = current.find((row) => row.status === "approved");
+  if (expired) return { state: "expired", mandate: expired };
+  const rejected = current.find((row) => row.status === "rejected");
+  if (rejected) return { state: "rejected", mandate: rejected };
+  return { state: "missing" };
 }
 
 /* ------------------------------------------------------------ badges */

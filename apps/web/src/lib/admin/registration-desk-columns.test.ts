@@ -39,7 +39,8 @@ describe("the applications desk reads what the registration forms file", () => {
   });
 
   it("draws the firm's route, the principal's address, the office and the team", () => {
-    const page = read("app/admin/agents/page.tsx");
+    /* The section moved beside the review screen that draws it (1 December 2026). */
+    const page = read("app/admin/agents/application-parts.tsx");
     const firm = page.slice(page.indexOf('role === "firm" ?'));
     for (const field of ["application.businessAddress", "application.lasreraNumber", "application.associationProof", "application.principalEmail", "application.firmTeam"]) {
       expect(firm).toContain(field);

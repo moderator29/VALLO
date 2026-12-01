@@ -81,6 +81,12 @@ export type AdminDestination = {
   countKeys?: readonly string[];
   /** What the badge counts, read out and shown as its tooltip ("3 flagged messages waiting"). */
   countLabel?: string;
+  /**
+   * The name the founder gave this desk in the Review group (1 December 2026),
+   * read before the dictionary's: "ID checks (KYC)" where the desk's own name
+   * is "Verification". English, like every name written here first.
+   */
+  alias?: string;
   children?: AdminDestination[];
 };
 
@@ -149,8 +155,8 @@ export const ADMIN_PRIMARY: AdminDestination[] = [
     icon: glyph("list-doc"),
     label: "Supply",
     children: [
-      { key: "applications", scopes: ["kyc_review", "listing_approval"], door: "staff", href: "/admin/agents", icon: ui("user"), label: "Applications", countKeys: ["applications"], countLabel: "applications waiting on a decision" },
-      { key: "businesses", scopes: ["kyc_review", "listing_approval", "business_development"], door: "staff", href: "/admin/businesses", icon: ui("building-hotel"), label: "Businesses" },
+      { key: "applications", scopes: ["kyc_review", "listing_approval"], door: "staff", href: "/admin/agents", icon: ui("user"), label: "Applications", alias: "Agent applications", countKeys: ["applications"], countLabel: "applications waiting on a decision" },
+      { key: "businesses", scopes: ["kyc_review", "listing_approval", "business_development"], door: "staff", href: "/admin/businesses", icon: ui("building-hotel"), label: "Businesses", alias: "Businesses (hotels and restaurants)", countKeys: ["businesses"], countLabel: "hotel, shortlet and restaurant applications waiting on a decision" },
       { key: "stops", scopes: ["listing_approval", "trust_safety"], door: "staff", href: "/admin/stops", icon: ui("shield-stop"), label: "Stops" },
       /* Business development: landlords, agents, hotels, shortlet hosts and
          restaurants brought onto Vallo, and the pipeline that tracks them. */
@@ -162,6 +168,7 @@ export const ADMIN_PRIMARY: AdminDestination[] = [
     href: "/admin/kyc",
     icon: glyph("check-square"),
     label: "Verification",
+    alias: "ID checks (KYC)",
     countKeys: ["verification"],
     countLabel: "ID, selfie and address documents waiting on a decision",
     /* SCUML: the AML/CFT duties, one lane each. */
@@ -243,6 +250,9 @@ export const ADMIN_PRIMARY: AdminDestination[] = [
     icon: glyph("moderation"),
     label: "Moderation",
     children: [
+      /* The Reports lane of the unified queue, as a row of its own in the
+         Review group (1 December 2026). Every report opens its own screen. */
+      { key: "reports", scopes: ["moderation"], door: "staff", href: "/admin/queue?tab=reports", icon: ui("flag"), label: "Reports", countKeys: ["reports"], countLabel: "reports open or under review" },
       { key: "social", scopes: ["moderation", "circle"], door: "staff", href: "/admin/social", icon: ui("compass"), label: "Around" },
       /* Vallo Roommates (8 November 2026): posts, profiles, checks, schools, matching. */
       /* Trust and Safety (8 November): one case per thing reported, from
@@ -391,6 +401,19 @@ function pick(...keys: string[]): AdminDestination[] {
 
 export const ADMIN_GROUPS: AdminGroup[] = [
   { key: "g-overview", label: "Overview", icon: glyph("home-solid"), sections: [{ key: "overview", label: null, items: pick("overview", "escalations", "queue", "lookup", "coo-overview") }] },
+  /*
+   * REVIEW (1 December 2026). The founder reviewing the first real agent
+   * applications on a phone: every queue that waits on a yes or a no, in one
+   * group, each with its live waiting count, open by default. The rows moved
+   * here from Operations and Departments (a row is in exactly one group), and
+   * each is still drawn only to whoever's access opens it.
+   */
+  {
+    key: "g-review",
+    label: "Review",
+    icon: glyph("check-square"),
+    sections: [{ key: "review", label: null, items: pick("applications", "listings", "businesses", "reports", "tickets", "kyc") }],
+  },
   { key: "g-my-desk", label: "My Desk", icon: ui("user"), sections: [{ key: "my-desk", label: null, items: pick("my-desk", "my-tasks", "announcements", "weekly-report", "copilot") }] },
   { key: "g-staff", label: "Staff and Access", icon: ui("users"), sections: [{ key: "staff", label: null, items: pick("staff", "oversight", "weekly-reports") }] },
   {
@@ -403,7 +426,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
         label: null,
         items: pick(
           "operations", "alerts", "crashes", "providers", "call-usage", "retention",
-          "supply", "applications", "businesses", "stops",
+          "supply", "stops",
           "bookings", "visits", "reservations", "restaurant-fees",
           "agreements", "agreement-settings",
         ),
@@ -420,8 +443,8 @@ export const ADMIN_GROUPS: AdminGroup[] = [
       { key: "marketing", label: "Marketing", items: pick("marketing") },
       { key: "content", label: "Content", items: pick("content") },
       { key: "technical", label: "Technical", items: pick("technical") },
-      { key: "support", label: "Support", items: pick("tickets", "people", "account-recovery", "support-lead") },
-      { key: "listing-verification", label: "Listing verification", items: pick("listings", "kyc", "review-calls") },
+      { key: "support", label: "Support", items: pick("people", "account-recovery", "support-lead") },
+      { key: "listing-verification", label: "Listing verification", items: pick("review-calls") },
       {
         key: "trust-safety",
         label: "Trust and Safety",
@@ -547,6 +570,9 @@ export function activeItemKey(pathname: string): string | null {
 
 export function isActiveHref(pathname: string, href: string): boolean {
   if (href === "/admin") return pathname === "/admin";
+  /* A row that opens a lane (`/admin/queue?tab=reports`) is never lit by the
+     path alone: the queue's own row is. */
+  if (href.includes("?")) return false;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -571,6 +597,7 @@ export type ShellCopy = Dictionary["admin"]["shell"];
 
 /** A destination's name in the reader's language, English where none is written yet. */
 export function labelFor(item: AdminDestination, shell?: ShellCopy): string {
+  if (item.alias) return item.alias;
   const fromDictionary = shell ? (shell.nav as Record<string, string | undefined>)[item.key] : undefined;
   return fromDictionary ?? item.label;
 }

@@ -144,6 +144,27 @@ export function viewHref(filters: ViewFilters): string {
   return query ? `/admin/queue?${query}` : "/admin/queue";
 }
 
+/**
+ * WHERE A QUEUE ROW OPENS (1 December 2026): its own review screen, with
+ * everything about it, never a desk searched by a word that might not match.
+ * The queue's chevron and "Take it" both land here. A message flag has no
+ * screen of its own; it is decided in the Flags lane, which the caller keeps.
+ */
+export function itemReviewHref(kind: QueueKind, id: string): string | null {
+  switch (kind) {
+    case "listing":
+      return `/admin/listings/${id}`;
+    case "application":
+      return `/admin/agents/${id}`;
+    case "report":
+      return `/admin/queue/reports/${id}`;
+    case "ticket":
+      return `/admin/support?ticket=${id}`;
+    default:
+      return null;
+  }
+}
+
 /** "kind:uuid", as the bulk form posts it. */
 export function readItemKey(value: unknown): { kind: QueueKind; id: string } | null {
   if (typeof value !== "string") return null;

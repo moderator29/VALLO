@@ -86,13 +86,17 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     if (door.state !== "console") return <AccessScreen t={t} state={door.state} />;
     /* Escalations (15 November): what waits on this person, and the button
        that raises one from whatever desk they are on. */
-    const [shell, escalations] = await Promise.all([getShellIdentity(), getEscalationCounts()]);
+    /* The queue counts too (1 December 2026), for the live figure beside each
+       Review row in the staff menu: only the queues this person's scopes open
+       are counted (`getQueueCounts` reads zero for the rest). */
+    const [shell, escalations, staffCounts] = await Promise.all([getShellIdentity(), getEscalationCounts(), getQueueCounts()]);
     const name = shell.userName && shell.userName !== "Guest" ? shell.userName : (door.user.email ?? "Staff");
     return (
       <StaffFrame
         staff={door.staff}
         name={name}
         escalationsWaiting={escalations.state === "ok" ? escalations.data.waiting : 0}
+        counts={staffCounts.state === "ok" ? { ...staffCounts.data } : {}}
         escalate={
           <EscalateButton
             staffed={escalations.state === "ok" ? escalations.data.staffed : null}

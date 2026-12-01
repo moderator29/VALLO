@@ -66,6 +66,8 @@ type SheetProps = {
    * they confirm rather than after.
    */
   extra?: ReactNode;
+  /** What the note field opens with; the reviewer can change every word. */
+  initialNotes?: string;
 };
 
 function ActionSheet({
@@ -82,9 +84,10 @@ function ActionSheet({
   notesRequired = false,
   destructive = false,
   extra,
+  initialNotes = "",
 }: SheetProps) {
   const router = useRouter();
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(initialNotes);
   const [pending, startTransition] = useSafeTransition();
 
   /* The outcome goes to the banner: done closes the sheet and says what
@@ -145,7 +148,7 @@ function ActionSheet({
           <textarea
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            rows={3}
+            rows={initialNotes ? 8 : 3}
             maxLength={2000}
             className="nf-field mt-2xs w-full resize-y"
             placeholder={common.notePlaceholder}
@@ -365,23 +368,35 @@ export function ApplicationDecision({
   applicantName,
   copy,
   common,
+  changesNote,
+  askFirst = false,
 }: {
   applicationId: string;
   applicantName: string;
   copy: AdminCopy["applications"];
   common: AdminCommon;
+  /** The note "Ask for more information" opens with (the missing documents, 1 December 2026). */
+  changesNote?: string;
+  /** Something the form asks for is missing: asking for it is the first button, approving the second. */
+  askFirst?: boolean;
 }) {
   const [sheet, setSheet] = useState<null | "approve" | "request_changes" | "reject">(null);
+  const approve = (
+    <Button variant={askFirst ? "secondary" : "primary"} onClick={() => setSheet("approve")}>
+      {copy.approve}
+    </Button>
+  );
+  const ask = (
+    <Button variant={askFirst ? "primary" : "secondary"} onClick={() => setSheet("request_changes")}>
+      {copy.requestChanges}
+    </Button>
+  );
 
   return (
     <>
       <Row>
-        <Button variant="primary" onClick={() => setSheet("approve")}>
-          {copy.approve}
-        </Button>
-        <Button variant="secondary" onClick={() => setSheet("request_changes")}>
-          {copy.requestChanges}
-        </Button>
+        {askFirst ? ask : approve}
+        {askFirst ? approve : ask}
         <Button variant="dangerQuiet" onClick={() => setSheet("reject")}>
           {copy.reject}
         </Button>
@@ -413,6 +428,7 @@ export function ApplicationDecision({
           withNotes
           notesRequired
           notesLabel={copy.changesSheet.notesLabel}
+          {...(changesNote ? { initialNotes: changesNote } : {})}
           run={(notes) =>
             reviewAgentApplication({ applicationId, decision: "request_changes", notes })
           }
