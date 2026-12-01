@@ -76,6 +76,7 @@ describe("where a queue row opens", () => {
     expect(itemReviewHref("listing", id)).toBe(`/admin/listings/${id}`);
     expect(itemReviewHref("report", id)).toBe(`/admin/queue/reports/${id}`);
     expect(itemReviewHref("ticket", id)).toBe(`/admin/support?ticket=${id}`);
+    expect(itemReviewHref("business", id)).toBe(`/admin/businesses/${id}`);
     expect(itemReviewHref("flag", id)).toBe(null);
     for (const kind of ["application", "listing", "report", "ticket"] as const) {
       expect(itemReviewHref(kind, id)).not.toContain("?q=");

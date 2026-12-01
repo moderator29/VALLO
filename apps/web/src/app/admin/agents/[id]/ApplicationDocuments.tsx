@@ -14,10 +14,13 @@ export function MissingBanner({
   summary,
   decidable,
   anyExpected,
+  allSent = "Every document this form asks for was sent.",
 }: {
   summary: string | null;
   decidable: boolean;
   anyExpected: boolean;
+  /** What the banner says when nothing is missing. The business review says it of the whole application. */
+  allSent?: string;
 }) {
   return (
     <div
@@ -34,7 +37,7 @@ export function MissingBanner({
         {summary
           ? `${summary}.${decidable ? " Ask them for it with Ask for more information below." : ""}`
           : anyExpected
-            ? "Every document this form asks for was sent."
+            ? allSent
             : "This form asks for no document upload."}
       </p>
     </div>
@@ -83,6 +86,8 @@ function DocumentRow({ row, openWord }: { row: ExpectedDocument; openWord: strin
         )}
         {!row.expected ? (
           <span className="text-[length:var(--nf-text-overline)] text-[var(--nf-content-muted)]">Sent although this form does not ask for it</span>
+        ) : row.optional ? (
+          <span className="text-[length:var(--nf-text-overline)] text-[var(--nf-content-muted)]">Optional</span>
         ) : null}
       </div>
       {sent ? (
@@ -113,7 +118,9 @@ function DocumentRow({ row, openWord }: { row: ExpectedDocument; openWord: strin
         </div>
       ) : (
         <p className="mt-2xs text-[length:var(--nf-text-caption)] text-[var(--nf-content-secondary)]">
-          They have not sent this yet. Ask for it with Ask for more information.
+          {row.optional
+            ? "They have not sent this. The form lets them go without it, so it is not counted as missing."
+            : "They have not sent this yet. Ask for it with Ask for more information."}
         </p>
       )}
     </li>

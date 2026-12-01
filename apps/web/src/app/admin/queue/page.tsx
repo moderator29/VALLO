@@ -10,6 +10,7 @@ import {
   getReports,
   getSupportTickets,
 } from "@/lib/admin/queries";
+import { getBusinessQueue } from "@/lib/admin/business-queries";
 import { adminUi } from "../_components/ui";
 import { PageHead } from "../_components/panels";
 import { requireConsole, type StaffScope } from "@/lib/admin/guard";
@@ -84,7 +85,7 @@ export const dynamic = "force-dynamic";
  * shared by link.
  */
 
-type TabKey = "all" | "listings" | "applications" | "reports" | "tickets" | "flags" | "held";
+type TabKey = "all" | "listings" | "applications" | "businesses" | "reports" | "tickets" | "flags" | "held";
 
 /* V-88. ONE NOUN, ONE DESK. Reports, Flags and Held were three desks of their
    own (/admin/reports, /admin/flags, /admin/moderation), the same "somebody
@@ -109,6 +110,9 @@ const TABS: { key: TabKey; label: string; href: string }[] = [
   { key: "all", label: "All", href: "/admin/queue" },
   { key: "listings", label: "Listings", href: "/admin/queue?tab=listings" },
   { key: "applications", label: "Agents", href: "/admin/queue?tab=applications" },
+  /* Hotels, serviced apartments, guest houses, resorts, shortlet operators
+     and restaurants (1 December 2026). Each row opens its own review screen. */
+  { key: "businesses", label: "Businesses", href: "/admin/queue?tab=businesses" },
   { key: "reports", label: "Reports", href: "/admin/queue?tab=reports" },
   { key: "tickets", label: "Support", href: "/admin/queue?tab=tickets" },
   { key: "flags", label: "Flags", href: "/admin/queue?tab=flags" },
@@ -119,6 +123,7 @@ const TABS: { key: TabKey; label: string; href: string }[] = [
 const TAB_SCOPE: Record<Exclude<TabKey, "all">, StaffScope> = {
   listings: "listing_approval",
   applications: "kyc_review",
+  businesses: "kyc_review",
   reports: "moderation",
   tickets: "support",
   flags: "moderation",
@@ -172,6 +177,7 @@ export default async function AdminQueuePage({
         ? {
             listings: counts.data.listings,
             applications: counts.data.applications,
+            businesses: counts.data.businesses ?? 0,
             reports: counts.data.reports,
             tickets: counts.data.tickets,
             flags: counts.data.flags,
@@ -229,10 +235,11 @@ export default async function AdminQueuePage({
     );
   }
 
-  const [counts, listings, applications, reports, tickets, flags] = await Promise.all([
+  const [counts, listings, applications, businesses, reports, tickets, flags] = await Promise.all([
     getQueueCounts(),
     wants("listings") ? getListingSubmissions(filter) : null,
     wants("applications") ? getAgentApplications(filter) : null,
+    wants("businesses") ? getBusinessQueue(filter) : null,
     wants("reports") ? getReports(filter) : null,
     wants("tickets") ? getSupportTickets(filter) : null,
     wants("flags") ? getMessageFlags(filter) : null,
@@ -250,6 +257,7 @@ export default async function AdminQueuePage({
   const total =
     counts.data.listings +
     counts.data.applications +
+    (counts.data.businesses ?? 0) +
     counts.data.reports +
     counts.data.tickets +
     counts.data.flags;
@@ -257,6 +265,7 @@ export default async function AdminQueuePage({
     all: total,
     listings: counts.data.listings,
     applications: counts.data.applications,
+    businesses: counts.data.businesses ?? 0,
     reports: counts.data.reports,
     tickets: counts.data.tickets,
     flags: counts.data.flags,
@@ -313,6 +322,31 @@ export default async function AdminQueuePage({
         submitted: ui.when(application.submittedAt ?? application.createdAt),
         href: itemReviewHref("application", application.id) ?? undefined,
         at: application.submittedAt ?? application.createdAt,
+      });
+    }
+  }
+  if (businesses?.state === "ok") {
+    for (const business of businesses.data.rows) {
+      const opened = business.submittedAt ?? business.createdAt;
+      /* On us while it is sent or being read; a change request sits with the host. */
+      const onUs = business.status === "SUBMITTED" || business.status === "UNDER_REVIEW";
+      rows.push({
+        kind: "business",
+        itemId: business.id,
+        clock: onUs ? clockFor(opened, gradeFor("business", {}), now) : null,
+        id: `business:${business.id}`,
+        reference: shortRef("BIZ", business.id),
+        type: "Business",
+        icon: "building-hotel",
+        title: business.name,
+        place: [business.area, business.city, business.stateCode].filter(Boolean).join(", "),
+        detail: ui.columnLabel("businessKind", business.kind),
+        detailSub: business.representativeName ?? business.email ?? undefined,
+        status: business.status,
+        statusLabel: ui.statusLabel(business.status),
+        submitted: ui.when(opened),
+        href: itemReviewHref("business", business.id) ?? undefined,
+        at: opened,
       });
     }
   }

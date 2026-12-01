@@ -44,6 +44,7 @@ import {
 import type { AdminRead } from "./queries";
 import { accommodationPhotoUrl } from "../stays/photos";
 import { readRoomTypePhotos } from "../stays/room-type-photos";
+import { businessPhotoUrl } from "../stays/business-photos";
 
 type Db = SupabaseClient<Database>;
 type ListingStatus = Database["public"]["Enums"]["listing_status"];
@@ -271,223 +272,367 @@ export async function getBusinessQueue(
       };
     }
 
-    const ownerIds = page.rows
-      .map((row) => row.owner_id)
-      .filter((id): id is string => Boolean(id));
-
-    const [documents, rungs, accommodations, restaurants, windows, photos, payouts, names, audits] =
-      await Promise.all([
-        admin
-          .from("business_documents")
-          .select("id, business_id, kind, storage_path, uploaded_at")
-          .in("business_id", ids),
-        admin
-          .from("business_verification_checks")
-          .select("business_id, rung, status, note, reviewer_id, decided_at")
-          .in("business_id", ids),
-        admin
-          .from("accommodations")
-          .select(
-            "id, business_id, name, status, latitude, longitude, accommodation_photos(id, storage_path, position), room_types(id, name, rate_plans(id))",
-          )
-          .in("business_id", ids),
-        admin
-          .from("restaurant_profiles")
-          .select("business_id, price_band, cuisines")
-          .in("business_id", ids),
-        admin.from("service_windows").select("business_id").in("business_id", ids),
-        admin.from("business_photos").select("business_id").in("business_id", ids),
-        ownerIds.length > 0
-          ? admin
-              .from("bank_accounts")
-              .select("user_id, resolved_account_name, bank_name, is_default")
-              .in("user_id", ownerIds)
-              .is("deleted_at", null)
-          : Promise.resolve({ data: [] as { user_id: string; resolved_account_name: string; bank_name: string; is_default: boolean }[] }),
-        displayNames(admin, [
-          ...ownerIds,
-          ...(await reviewerIds(admin, ids)),
-          ...(await decisionActorIds(admin, ids)),
-        ]),
-        /* The decision history: every review decision, newest first. */
-        admin
-          .from("audit_log")
-          .select("entity_id, actor_id, metadata, created_at")
-          .eq("entity_type", "business")
-          .eq("action", "business.review")
-          .in("entity_id", ids)
-          .order("created_at", { ascending: false })
-          .limit(200),
-      ]);
-
-    const payoutByUser = new Map<string, { name: string; bank: string }>();
-    for (const row of payouts.data ?? []) {
-      if (!payoutByUser.has(row.user_id) || row.is_default) {
-        payoutByUser.set(row.user_id, {
-          name: row.resolved_account_name,
-          bank: row.bank_name,
-        });
-      }
-    }
-
-    const windowCount = new Map<string, number>();
-    for (const row of windows.data ?? []) {
-      windowCount.set(row.business_id, (windowCount.get(row.business_id) ?? 0) + 1);
-    }
-
-    /* The rooms' own photographs, one read for every property on the page.
-       `unavailable` (the table is not there yet, or the read failed) draws
-       no room photographs rather than failing the desk. */
-    const roomPhotoRead = await readRoomTypePhotos(
-      admin,
-      (accommodations.data ?? []).flatMap((row) => row.room_types.map((roomType) => roomType.id)),
-    );
-    const roomPhotosOf = (id: string): string[] =>
-      roomPhotoRead.state === "ok" ? (roomPhotoRead.byRoom.get(id) ?? []).map((photo) => photo.url) : [];
-
-    const photoCount = new Map<string, number>();
-    for (const row of photos.data ?? []) {
-      photoCount.set(row.business_id, (photoCount.get(row.business_id) ?? 0) + 1);
-    }
-
-    const rows: BusinessQueueRow[] = page.rows.map((business) => {
-      const payout = business.owner_id ? (payoutByUser.get(business.owner_id) ?? null) : null;
-      const restaurant = (restaurants.data ?? []).find((r) => r.business_id === business.id);
-      return {
-        id: business.id,
-        name: business.name,
-        slug: business.slug,
-        kind: business.kind,
-        status: business.status,
-        hostType: business.host_type,
-        city: business.city,
-        area: business.area,
-        stateCode: business.state_code,
-        address: business.address,
-        phone: business.phone,
-        email: business.email,
-        cacNumber: business.cac_number,
-        registeredName: business.registered_name,
-        tin: business.tin,
-        representativeName: business.representative_name,
-        representativePhone: business.representative_phone,
-        consents: readConsents(business.consents),
-        hygieneAttestedAt: business.hygiene_attested_at,
-        licenceAttestedAt: business.licence_attested_at,
-        ownerId: business.owner_id,
-        ownerName: business.owner_id ? (names.get(business.owner_id) ?? null) : null,
-        payoutName: payout?.name ?? null,
-        payoutBank: payout?.bank ?? null,
-        payoutNameMismatch: looksMismatched(
-          payout?.name ?? null,
-          business.representative_name,
-          business.registered_name,
-          business.name,
-        ),
-        verificationTier: business.verification_tier,
-        verified: business.verified,
-        photoCount: photoCount.get(business.id) ?? 0,
-        submittedAt: business.submitted_at,
-        reviewedAt: business.reviewed_at,
-        reviewNotes: business.review_notes,
-        createdAt: business.created_at,
-        documents: (documents.data ?? [])
-          .filter((row) => row.business_id === business.id)
-          .map((row) => ({
-            id: row.id,
-            kind: row.kind,
-            uploadedAt: row.uploaded_at,
-            media: documentMedia(row.storage_path),
-          })),
-        rungs: (rungs.data ?? [])
-          .filter((row) => row.business_id === business.id)
-          .map((row) => ({
-            rung: row.rung,
-            status: row.status,
-            note: row.note,
-            decidedAt: row.decided_at,
-            reviewerName: row.reviewer_id ? (names.get(row.reviewer_id) ?? null) : null,
-          })),
-        properties: (accommodations.data ?? [])
-          .filter((row) => row.business_id === business.id)
-          .map((row) => ({
-            id: row.id,
-            name: row.name,
-            status: row.status,
-            hasPin: row.latitude !== null && row.longitude !== null,
-            photoCount: row.accommodation_photos.length,
-            /* THE PHOTOGRAPHS THEMSELVES, COVER FIRST, and not merely a count
-               of them. The property desk has shown a reviewer every picture on
-               a listing since it was built; this desk showed a number, which
-               is backwards, because a stay is sold almost entirely on its
-               pictures and the reviewer is the last person who can see that
-               the room in them is not the room being described. The count was
-               all that could honestly be shown while nothing in the product
-               could upload one; that is no longer true. */
-            photos: [...row.accommodation_photos]
-              .sort((a, b) => a.position - b.position)
-              .map((photo) => accommodationPhotoUrl(photo.storage_path)),
-            roomTypeCount: row.room_types.length,
-            ratePlanCount: row.room_types.reduce(
-              (total, roomType) => total + roomType.rate_plans.length,
-              0,
-            ),
-            roomPhotos: row.room_types
-              .map((roomType) => ({ roomTypeId: roomType.id, name: roomType.name, photos: roomPhotosOf(roomType.id) }))
-              .filter((roomType) => roomType.photos.length > 0),
-          })),
-        restaurant: restaurant
-          ? {
-              priceBand: restaurant.price_band,
-              cuisineCount: restaurant.cuisines.length,
-              windowCount: windowCount.get(business.id) ?? 0,
-            }
-          : null,
-        resubmission: business.status === "SUBMITTED" && business.reviewed_at !== null,
-        history: (audits.data ?? [])
-          .filter((row) => row.entity_id === business.id)
-          .map((row) => {
-            const meta = (row.metadata ?? {}) as Record<string, unknown>;
-            return {
-              at: row.created_at,
-              decision: typeof meta.decision === "string" ? meta.decision : "decision",
-              afterStatus: typeof meta.after_status === "string" ? meta.after_status : null,
-              note: typeof meta.note === "string" ? meta.note : null,
-              reviewerName: row.actor_id ? (names.get(row.actor_id) ?? null) : null,
-            };
-          }),
-        consentWithdrawals: readWithdrawals(business.consents),
-      };
-    });
-
+    const rows = await hydrate(admin, page.rows);
     return { state: "ok", data: { rows, full: page.full, waitingCount: waiting.count ?? 0 } };
   } catch {
     return UNAVAILABLE;
   }
 }
 
+type BusinessBase = Pick<
+  Database["public"]["Tables"]["businesses"]["Row"],
+  | "id" | "name" | "slug" | "kind" | "status" | "host_type" | "city" | "area" | "state_code" | "address"
+  | "phone" | "email" | "cac_number" | "registered_name" | "tin" | "representative_name"
+  | "representative_phone" | "consents" | "hygiene_attested_at" | "licence_attested_at" | "owner_id"
+  | "verification_tier" | "verified" | "submitted_at" | "reviewed_at" | "review_notes" | "created_at"
+>;
+
+/**
+ * Everything a reviewer reads about these businesses, one read per child
+ * table for the lot. The desk and the review screen (`getBusinessReview`)
+ * share it, so the screen can never show a business differently from its row.
+ */
+async function hydrate(admin: Db, businesses: BusinessBase[]): Promise<BusinessQueueRow[]> {
+  const ids = businesses.map((row) => row.id);
+  const ownerIds = businesses
+    .map((row) => row.owner_id)
+    .filter((id): id is string => Boolean(id));
+
+  const [documents, rungs, accommodations, restaurants, windows, photos, payouts, names, audits] =
+    await Promise.all([
+      admin
+        .from("business_documents")
+        .select("id, business_id, kind, storage_path, uploaded_at")
+        .in("business_id", ids),
+      admin
+        .from("business_verification_checks")
+        .select("business_id, rung, status, note, reviewer_id, decided_at")
+        .in("business_id", ids),
+      admin
+        .from("accommodations")
+        .select(
+          "id, business_id, name, status, latitude, longitude, accommodation_photos(id, storage_path, position), room_types(id, name, rate_plans(id))",
+        )
+        .in("business_id", ids),
+      admin
+        .from("restaurant_profiles")
+        .select("business_id, price_band, cuisines")
+        .in("business_id", ids),
+      admin.from("service_windows").select("business_id").in("business_id", ids),
+      admin.from("business_photos").select("business_id").in("business_id", ids),
+      ownerIds.length > 0
+        ? admin
+            .from("bank_accounts")
+            .select("user_id, resolved_account_name, bank_name, is_default")
+            .in("user_id", ownerIds)
+            .is("deleted_at", null)
+        : Promise.resolve({ data: [] as { user_id: string; resolved_account_name: string; bank_name: string; is_default: boolean }[] }),
+      displayNames(admin, [
+        ...ownerIds,
+        ...(await reviewerIds(admin, ids)),
+        ...(await decisionActorIds(admin, ids)),
+      ]),
+      /* The decision history: every review decision, newest first. */
+      admin
+        .from("audit_log")
+        .select("entity_id, actor_id, metadata, created_at")
+        .eq("entity_type", "business")
+        .eq("action", "business.review")
+        .in("entity_id", ids)
+        .order("created_at", { ascending: false })
+        .limit(200),
+    ]);
+
+  const payoutByUser = new Map<string, { name: string; bank: string }>();
+  for (const row of payouts.data ?? []) {
+    if (!payoutByUser.has(row.user_id) || row.is_default) {
+      payoutByUser.set(row.user_id, {
+        name: row.resolved_account_name,
+        bank: row.bank_name,
+      });
+    }
+  }
+
+  const windowCount = new Map<string, number>();
+  for (const row of windows.data ?? []) {
+    windowCount.set(row.business_id, (windowCount.get(row.business_id) ?? 0) + 1);
+  }
+
+  /* The rooms' own photographs, one read for every property on the page.
+     `unavailable` (the table is not there yet, or the read failed) draws
+     no room photographs rather than failing the desk. */
+  const roomPhotoRead = await readRoomTypePhotos(
+    admin,
+    (accommodations.data ?? []).flatMap((row) => row.room_types.map((roomType) => roomType.id)),
+  );
+  const roomPhotosOf = (id: string): string[] =>
+    roomPhotoRead.state === "ok" ? (roomPhotoRead.byRoom.get(id) ?? []).map((photo) => photo.url) : [];
+
+  const photoCount = new Map<string, number>();
+  for (const row of photos.data ?? []) {
+    photoCount.set(row.business_id, (photoCount.get(row.business_id) ?? 0) + 1);
+  }
+
+  const rows: BusinessQueueRow[] = businesses.map((business) => {
+    const payout = business.owner_id ? (payoutByUser.get(business.owner_id) ?? null) : null;
+    const restaurant = (restaurants.data ?? []).find((r) => r.business_id === business.id);
+    return {
+      id: business.id,
+      name: business.name,
+      slug: business.slug,
+      kind: business.kind,
+      status: business.status,
+      hostType: business.host_type,
+      city: business.city,
+      area: business.area,
+      stateCode: business.state_code,
+      address: business.address,
+      phone: business.phone,
+      email: business.email,
+      cacNumber: business.cac_number,
+      registeredName: business.registered_name,
+      tin: business.tin,
+      representativeName: business.representative_name,
+      representativePhone: business.representative_phone,
+      consents: readConsents(business.consents),
+      hygieneAttestedAt: business.hygiene_attested_at,
+      licenceAttestedAt: business.licence_attested_at,
+      ownerId: business.owner_id,
+      ownerName: business.owner_id ? (names.get(business.owner_id) ?? null) : null,
+      payoutName: payout?.name ?? null,
+      payoutBank: payout?.bank ?? null,
+      payoutNameMismatch: looksMismatched(
+        payout?.name ?? null,
+        business.representative_name,
+        business.registered_name,
+        business.name,
+      ),
+      verificationTier: business.verification_tier,
+      verified: business.verified,
+      photoCount: photoCount.get(business.id) ?? 0,
+      submittedAt: business.submitted_at,
+      reviewedAt: business.reviewed_at,
+      reviewNotes: business.review_notes,
+      createdAt: business.created_at,
+      documents: (documents.data ?? [])
+        .filter((row) => row.business_id === business.id)
+        .map((row) => ({
+          id: row.id,
+          kind: row.kind,
+          uploadedAt: row.uploaded_at,
+          media: documentMedia(row.storage_path),
+        })),
+      rungs: (rungs.data ?? [])
+        .filter((row) => row.business_id === business.id)
+        .map((row) => ({
+          rung: row.rung,
+          status: row.status,
+          note: row.note,
+          decidedAt: row.decided_at,
+          reviewerName: row.reviewer_id ? (names.get(row.reviewer_id) ?? null) : null,
+        })),
+      properties: (accommodations.data ?? [])
+        .filter((row) => row.business_id === business.id)
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          status: row.status,
+          hasPin: row.latitude !== null && row.longitude !== null,
+          photoCount: row.accommodation_photos.length,
+          /* THE PHOTOGRAPHS THEMSELVES, COVER FIRST, and not merely a count
+             of them. The property desk has shown a reviewer every picture on
+             a listing since it was built; this desk showed a number, which
+             is backwards, because a stay is sold almost entirely on its
+             pictures and the reviewer is the last person who can see that
+             the room in them is not the room being described. The count was
+             all that could honestly be shown while nothing in the product
+             could upload one; that is no longer true. */
+          photos: [...row.accommodation_photos]
+            .sort((a, b) => a.position - b.position)
+            .map((photo) => accommodationPhotoUrl(photo.storage_path)),
+          roomTypeCount: row.room_types.length,
+          ratePlanCount: row.room_types.reduce(
+            (total, roomType) => total + roomType.rate_plans.length,
+            0,
+          ),
+          roomPhotos: row.room_types
+            .map((roomType) => ({ roomTypeId: roomType.id, name: roomType.name, photos: roomPhotosOf(roomType.id) }))
+            .filter((roomType) => roomType.photos.length > 0),
+        })),
+      restaurant: restaurant
+        ? {
+            priceBand: restaurant.price_band,
+            cuisineCount: restaurant.cuisines.length,
+            windowCount: windowCount.get(business.id) ?? 0,
+          }
+        : null,
+      resubmission: business.status === "SUBMITTED" && business.reviewed_at !== null,
+      history: (audits.data ?? [])
+        .filter((row) => row.entity_id === business.id)
+        .map((row) => {
+          const meta = (row.metadata ?? {}) as Record<string, unknown>;
+          return {
+            at: row.created_at,
+            decision: typeof meta.decision === "string" ? meta.decision : "decision",
+            afterStatus: typeof meta.after_status === "string" ? meta.after_status : null,
+            note: typeof meta.note === "string" ? meta.note : null,
+            reviewerName: row.actor_id ? (names.get(row.actor_id) ?? null) : null,
+          };
+        }),
+      consentWithdrawals: readWithdrawals(business.consents),
+    };
+  });
+
+  return rows;
+}
+
 /** One application in full, for the decision sheet. */
 export async function getBusinessForReview(
   businessId: string,
 ): Promise<AdminRead<BusinessQueueRow | null>> {
-  const queue = await getBusinessQueue({ q: undefined, status: undefined });
-  if (queue.state !== "ok") return UNAVAILABLE;
-  const found = queue.data.rows.find((row) => row.id === businessId) ?? null;
-  if (found) return { state: "ok", data: found };
+  const read = await getBusinessReview(businessId);
+  if (read.state !== "ok") return UNAVAILABLE;
+  return { state: "ok", data: read.data?.row ?? null };
+}
 
-  // Not on the first page of the unnarrowed queue: ask for it by id rather
-  // than paging through, so a decision can always be reopened from a link.
+/** One room type, with every photograph a guest will see of it (`room_type_photos`), cover first. */
+export type BusinessRoomTypeView = {
+  id: string;
+  accommodationId: string;
+  name: string;
+  ratePlanCount: number;
+  photos: string[];
+};
+
+/** One service window of a restaurant's week. Times as stored, `HH:MM:SS`. */
+export type ServiceWindowView = { weekday: number; opens: string; closes: string; lastSeating: string; covers: number };
+
+/**
+ * What only the review screen draws: every room type, the ones without a
+ * photograph included (the desk row draws only the ones with), and the
+ * restaurant's whole profile, its week and its photographs.
+ */
+export type BusinessReviewExtras = {
+  roomTypes: BusinessRoomTypeView[];
+  /** False when `room_type_photos` could not be read, so "no photos" is not claimed. */
+  roomPhotosRead: boolean;
+  /** The venue's own photographs (`business_photos`), cover first. Public bucket. */
+  photos: string[];
+  restaurant: {
+    priceBand: number | null;
+    cuisines: string[];
+    dressCode: string | null;
+    menuUrl: string | null;
+    parking: boolean;
+    outdoor: boolean;
+    powerBackup: boolean;
+  } | null;
+  windows: ServiceWindowView[];
+};
+
+export type BusinessReview = { row: BusinessQueueRow; extras: BusinessReviewExtras };
+
+/**
+ * ONE HOST APPLICATION, BY ITS ID, FOR ITS OWN REVIEW SCREEN (1 December 2026).
+ *
+ * Read by id, never by searching its name on the queue and hoping the first
+ * page holds it, which is what the decision sheet used to do. Under the same
+ * door as the queue (`requireAdmin`), and it leaves out what the queue leaves
+ * out: a partner venue and an example (`is_demo`) are not reviewed here, so
+ * their id reads as no application.
+ */
+export async function getBusinessReview(businessId: string): Promise<AdminRead<BusinessReview | null>> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(businessId)) {
+    return { state: "ok", data: null };
+  }
   const admin = await adminClient();
   if (!admin) return UNAVAILABLE;
-  const { data } = await admin
-    .from("businesses")
-    .select("name")
-    .eq("id", businessId)
-    .maybeSingle();
-  if (!data) return { state: "ok", data: null };
-  const narrowed = await getBusinessQueue({ q: data.name });
-  if (narrowed.state !== "ok") return UNAVAILABLE;
-  return { state: "ok", data: narrowed.data.rows.find((row) => row.id === businessId) ?? null };
+  try {
+    const { data: business, error } = await admin
+      .from("businesses")
+      .select(BUSINESS_COLUMNS)
+      .eq("id", businessId)
+      .eq("source", "first_party")
+      .eq("is_demo", false)
+      .maybeSingle();
+    if (error) return UNAVAILABLE;
+    if (!business) return { state: "ok", data: null };
+
+    const [rows, rooms, photos, profile, windows] = await Promise.all([
+      hydrate(admin, [business]),
+      admin
+        .from("accommodations")
+        .select("id, room_types(id, name, rate_plans(id))")
+        .eq("business_id", businessId),
+      admin
+        .from("business_photos")
+        .select("storage_path, position")
+        .eq("business_id", businessId)
+        .order("position", { ascending: true }),
+      admin
+        .from("restaurant_profiles")
+        .select("price_band, cuisines, dress_code, menu_url, parking, outdoor, power_backup")
+        .eq("business_id", businessId)
+        .maybeSingle(),
+      admin
+        .from("service_windows")
+        .select("weekday, opens, closes, last_seating, covers")
+        .eq("business_id", businessId)
+        .order("weekday", { ascending: true })
+        .order("opens", { ascending: true }),
+    ]);
+    const row = rows[0];
+    if (!row) return { state: "ok", data: null };
+
+    const roomTypes = (rooms.data ?? []).flatMap((accommodation) =>
+      accommodation.room_types.map((roomType) => ({
+        id: roomType.id,
+        accommodationId: accommodation.id,
+        name: roomType.name,
+        ratePlanCount: roomType.rate_plans.length,
+      })),
+    );
+    const roomPhotoRead = await readRoomTypePhotos(
+      admin,
+      roomTypes.map((roomType) => roomType.id),
+    );
+
+    return {
+      state: "ok",
+      data: {
+        row,
+        extras: {
+          roomTypes: roomTypes.map((roomType) => ({
+            ...roomType,
+            photos:
+              roomPhotoRead.state === "ok" ? (roomPhotoRead.byRoom.get(roomType.id) ?? []).map((photo) => photo.url) : [],
+          })),
+          roomPhotosRead: roomPhotoRead.state === "ok",
+          photos: (photos.data ?? []).map((photo) => businessPhotoUrl(photo.storage_path)),
+          restaurant: profile.data
+            ? {
+                priceBand: profile.data.price_band,
+                cuisines: profile.data.cuisines,
+                dressCode: profile.data.dress_code,
+                menuUrl: profile.data.menu_url,
+                parking: profile.data.parking,
+                outdoor: profile.data.outdoor,
+                powerBackup: profile.data.power_backup,
+              }
+            : null,
+          windows: (windows.data ?? []).map((window) => ({
+            weekday: window.weekday,
+            opens: window.opens,
+            closes: window.closes,
+            lastSeating: window.last_seating,
+            covers: window.covers,
+          })),
+        },
+      },
+    };
+  } catch {
+    return UNAVAILABLE;
+  }
 }
 
 /* ------------------------------------------------------------------ shared */

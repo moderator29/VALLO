@@ -11,8 +11,8 @@ import { gradeForTopic } from "@/lib/trust/support-topics";
  * each rule and the page only composes.
  */
 
-export type QueueKind = "listing" | "application" | "report" | "ticket" | "flag";
-export const QUEUE_KINDS: readonly QueueKind[] = ["listing", "application", "report", "ticket", "flag"];
+export type QueueKind = "listing" | "application" | "business" | "report" | "ticket" | "flag";
+export const QUEUE_KINDS: readonly QueueKind[] = ["listing", "application", "business", "report", "ticket", "flag"];
 
 /** A claim is live for this long after it was last touched. */
 export const CLAIM_IDLE_MS = 30 * 60 * 1000;
@@ -156,6 +156,8 @@ export function itemReviewHref(kind: QueueKind, id: string): string | null {
       return `/admin/listings/${id}`;
     case "application":
       return `/admin/agents/${id}`;
+    case "business":
+      return `/admin/businesses/${id}`;
     case "report":
       return `/admin/queue/reports/${id}`;
     case "ticket":

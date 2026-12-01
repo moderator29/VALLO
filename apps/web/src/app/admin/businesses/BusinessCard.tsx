@@ -6,6 +6,11 @@ import { decisionsOffered, isOwnBusiness } from "@/lib/admin/business-decision";
 import type { AdminUi } from "../_components/ui";
 import { BusinessReviewDecision, PublishControl, RungDecision } from "./BusinessDecisions";
 import { ReviewCallAction } from "@/components/calls/admin/ReviewCallAction";
+import {
+  BUSINESS_CONSENT_WORDS as CONSENT_WORDS,
+  BUSINESS_DOCUMENT_WORDS as DOCUMENT_WORDS,
+  restaurantChecks,
+} from "@/lib/admin/business-review";
 import { DocumentViewer } from "../_components/DocumentViewer";
 
 /** The four rungs in ladder order, with the ladder's own words. */
@@ -15,83 +20,6 @@ const RUNGS = BUSINESS_RUNGS.map((rung) => ({
   /** What the reviewer actually does to settle this rung. The ladder's words. */
   meaning: BUSINESS_LADDER[rung].reviewerDoes,
 }));
-
-type Check = { label: string; pass: boolean; detail: string };
-
-/**
- * What this venue has, split into what stops it going live and what does not.
- *
- * The blocking half is `publishRestaurant`'s gate, restated in the reviewer's
- * words so the screen and the server cannot quietly disagree about what is
- * required. The second half is everything the page reads to be a real place
- * rather than a directory entry: none of it blocks, all of it is worth a
- * telephone call.
- */
-function restaurantChecks(row: BusinessQueueRow): { blocking: Check[]; thin: Check[] } {
-  const windows = row.restaurant?.windowCount ?? 0;
-  const cuisines = row.restaurant?.cuisineCount ?? 0;
-  return {
-    blocking: [
-      {
-        label: "A service with hours and a guest number",
-        pass: windows > 0,
-        detail:
-          windows > 0
-            ? `${countOf(windows, "serviceWindows")} on record, and every one of them seats at least one guest.`
-            : "None. Every request for a table would be refused with 'that restaurant does not seat guests at that time', and the owner would watch a page that looks fine take no bookings.",
-      },
-      {
-        label: "A city and a state",
-        pass: Boolean(row.city && row.stateCode),
-        detail:
-          row.city && row.stateCode
-            ? [row.area, row.city, row.stateCode].filter(Boolean).join(", ")
-            : "Missing. Every shelf in the product finds a venue by its city and state, so this one would be live and unreachable.",
-      },
-      {
-        label: "A phone number somebody answers",
-        pass: Boolean(row.phone),
-        detail: row.phone
-          ? row.phone
-          : "Missing. When the app is not enough, a late guest or a grown party has no way to reach the venue.",
-      },
-      {
-        label: "First party, and not an example",
-        pass: row.kind === "restaurant",
-        detail:
-          row.kind === "restaurant"
-            ? "A restaurant on the first-party queue, so a table request can reach it."
-            : "This row is not a restaurant, so it goes live from its property rather than from here.",
-      },
-    ],
-    thin: [
-      {
-        label: "A price band",
-        pass: (row.restaurant?.priceBand ?? 0) > 0,
-        detail:
-          (row.restaurant?.priceBand ?? 0) > 0
-            ? `Band ${row.restaurant?.priceBand} of 4. A band, never an amount per head the venue would have to honour.`
-            : "Not set. The application asks for it, so a venue without one was created by hand.",
-      },
-      {
-        label: "What they serve",
-        pass: cuisines > 0,
-        detail:
-          cuisines > 0
-            ? `${countOf(cuisines, "cuisines")}. The first shows on the fact strip, the rest become tags.`
-            : "None. The fact strip on the venue's page stays empty, which reads as a record nobody finished.",
-      },
-      {
-        label: "Photographs of the venue",
-        pass: row.photoCount > 0,
-        detail:
-          row.photoCount > 0
-            ? `${row.photoCount} on record, cover first.`
-            : "None. The page draws a Vallo category plate under a 'No photographs yet' chip, so nobody is misled, and the owner's own pictures are worth chasing in the first week.",
-      },
-    ],
-  };
-}
 
 /** One application, in full. Exported so the preview harness can draw it. */
 export function BusinessCard({
@@ -122,9 +50,7 @@ export function BusinessCard({
      says so; the control used to be drawn on every draft property, under a
      business nobody had read, to be refused when pressed. */
   const propertiesPublishable = !own && (row.status === "APPROVED" || row.status === "PUBLISHED");
-  const hasIdentityDocument = row.documents.some((doc) => doc.kind === "identity");
   const tier = asBusinessTier(row.verificationTier);
-  const decided = new Map(row.rungs.map((rung) => [rung.rung, rung]));
 
   return (
     <li className="nf-panel nf-panel--card nf-admin-card p-card sm:p-card-lg">
@@ -285,24 +211,7 @@ export function BusinessCard({
         <ui.DetailRow label="Registered name" value={row.registeredName} />
         <ui.DetailRow label="CAC number" value={row.cacNumber} />
         <ui.DetailRow label="Tax id" value={row.tin} />
-        <ui.DetailRow
-          label="Bank name returned"
-          value={
-            row.payoutName ? (
-              <>
-                {row.payoutName}
-                {row.payoutBank ? `, ${row.payoutBank}` : ""}
-                {row.payoutNameMismatch && (
-                  <span className="mt-inline-tight block text-[var(--nf-state-warning)]">
-                    Shares no word with the representative or the registered name. A prompt to
-                    look, never a refusal: people bank under names that do not match their
-                    paperwork for honest reasons.
-                  </span>
-                )}
-              </>
-            ) : null
-          }
-        />
+        <ui.DetailRow label="Bank name returned" value={<PayoutValue row={row} />} />
         <ui.DetailRow
           label="Hygiene attestation"
           value={
@@ -315,60 +224,12 @@ export function BusinessCard({
           label="Licence attestation"
           value={row.licenceAttestedAt ? `Stated ${ui.when(row.licenceAttestedAt)}` : null}
         />
-        <ui.DetailRow
-          label="Permissions"
-          value={
-            Object.keys(row.consents).length === 0 ? null : (
-              <ul>
-                {Object.entries(row.consents).map(([id, at]) => (
-                  <li key={id} className="nf-caption">
-                    {CONSENT_WORDS[id] ?? id}: {ui.when(at)}
-                  </li>
-                ))}
-              </ul>
-            )
-          }
-        />
-        {row.consentWithdrawals.length > 0 && (
-          <ui.DetailRow
-            label="Withdrawn"
-            value={
-              <ul>
-                {row.consentWithdrawals.map((entry) => (
-                  <li key={`${entry.id}-${entry.at}`} className="nf-caption">
-                    {CONSENT_WORDS[entry.id] ?? entry.id}: withdrawn {ui.when(entry.at)}
-                  </li>
-                ))}
-              </ul>
-            }
-          />
-        )}
+        <ConsentRows row={row} ui={ui} />
         {row.reviewNotes && <ui.DetailRow label="Last note sent" value={row.reviewNotes} />}
         {row.reviewedAt && <ui.DetailRow label="Last decided" value={ui.when(row.reviewedAt)} />}
       </ui.DetailSection>
 
-      {row.history.length > 0 && (
-        <ui.DetailSection title="Decisions so far">
-          <ul className="mt-inline grid gap-inline">
-            {row.history.map((entry) => (
-              <li key={`${entry.at}-${entry.decision}`} className="nf-caption">
-                <span className="font-semibold">
-                  {entry.decision === "approve"
-                    ? "Approved"
-                    : entry.decision === "reject"
-                      ? "Refused"
-                      : entry.decision === "more_info"
-                        ? "Sent back for a change"
-                        : entry.decision}
-                </span>{" "}
-                {ui.when(entry.at)}
-                {entry.reviewerName ? ` by ${entry.reviewerName}` : ""}
-                {entry.note ? ` · ${entry.note}` : ""}
-              </li>
-            ))}
-          </ul>
-        </ui.DetailSection>
-      )}
+      <DecisionHistory row={row} ui={ui} />
 
       <ui.DetailSection title="Papers">
         {row.documents.length === 0 ? (
@@ -398,57 +259,7 @@ export function BusinessCard({
         )}
       </ui.DetailSection>
 
-      {/* Every row on this queue is first party: `getBusinessQueue` filters on
-          it, and a partner venue carries no ladder because the ladder is a
-          record about a human being that Vallo checked. */}
-      {(
-        <ui.DetailSection title="The verification ladder">
-          <p className="nf-caption">
-            One rung, one decision, one row. The level is the rungs passed with no gap below them
-            and is computed by the database, never typed. The identity rung is the only thing in
-            the product that means a human was checked, and a restaurant still shows no mark of any
-            kind on its own page, so nothing here should be described to a host as
-            a badge.
-          </p>
-          {RUNGS.map(({ rung, label, meaning }) => {
-            const already = decided.get(rung);
-            return (
-              <div key={rung} className="border-t border-[var(--nf-brand-edge-soft)] py-row">
-                <div className="flex flex-wrap items-center gap-inline">
-                  <span className="nf-body font-semibold text-content">{label}</span>
-                  {already && (
-                    <ui.StatusChip
-                      label={already.status === "passed" ? "Passed" : "Did not pass"}
-                      tone={already.status === "passed" ? "success" : "danger"}
-                    />
-                  )}
-                </div>
-                <p className="nf-caption mt-inline-tight">{meaning}</p>
-                {already && (
-                  <p className="nf-caption mt-inline-tight">
-                    {ui.when(already.decidedAt)}
-                    {already.reviewerName ? ` by ${already.reviewerName}` : ""}
-                    {already.note ? ` · ${already.note}` : ""}
-                  </p>
-                )}
-                {own ? null : (
-                  <RungDecision
-                    businessId={row.id}
-                    rung={rung}
-                    label={label}
-                    evidenced={rung !== "identity" || hasIdentityDocument}
-                    missingEvidence={
-                      rung === "identity"
-                        ? "No identity document is on file, so there is nothing to check a person against. This rung is what the verified mark is derived from, and it cannot be recorded on nothing."
-                        : undefined
-                    }
-                  />
-                )}
-              </div>
-            );
-          })}
-        </ui.DetailSection>
-      )}
+      <BusinessLadder row={row} ui={ui} own={own} />
 
       {publishable && (
         <PublishControl target={{ kind: "restaurant", businessId: row.id }} label={row.name} />
@@ -483,18 +294,145 @@ export function BusinessCard({
   );
 }
 
-/** The three consents, named for a reader. Keys are `businesses.consents`. */
-const CONSENT_WORDS: Record<string, string> = {
-  accuracy: "The documents are genuine and the details accurate",
-  terms: "Host terms and the privacy policy",
-  processing: "Identity and fraud checks",
-};
+/**
+ * The name the BANK returned for the owner's payout account, and the bank,
+ * with the prompt to look when it shares no word with the paperwork. Shared
+ * by the desk card and the review screen (1 December 2026).
+ */
+export function PayoutValue({ row }: { row: BusinessQueueRow }) {
+  return row.payoutName ? (
+    <>
+      {row.payoutName}
+      {row.payoutBank ? `, ${row.payoutBank}` : ""}
+      {row.payoutNameMismatch && (
+        <span className="mt-inline-tight block text-[var(--nf-state-warning)]">
+          Shares no word with the representative or the registered name. A prompt to
+          look, never a refusal: people bank under names that do not match their
+          paperwork for honest reasons.
+        </span>
+      )}
+    </>
+  ) : null;
+}
 
-/** `business_documents.kind`, named for a reader rather than printed raw. */
-const DOCUMENT_WORDS: Record<string, string> = {
-  identity: "Government issued ID",
-  registration: "CAC certificate",
-  association: "Authority to act for the business",
-  licence: "State hospitality licence",
-  hygiene: "Health permit",
-};
+/** The three consents as dated facts, and any the host withdrew. */
+export function ConsentRows({ row, ui }: { row: BusinessQueueRow; ui: AdminUi }) {
+  return (
+    <>
+      <ui.DetailRow
+        label="Permissions"
+        value={
+          Object.keys(row.consents).length === 0 ? null : (
+            <ul>
+              {Object.entries(row.consents).map(([id, at]) => (
+                <li key={id} className="nf-caption">
+                  {CONSENT_WORDS[id] ?? id}: {ui.when(at)}
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      />
+      {row.consentWithdrawals.length > 0 && (
+        <ui.DetailRow
+          label="Withdrawn"
+          value={
+            <ul>
+              {row.consentWithdrawals.map((entry) => (
+                <li key={`${entry.id}-${entry.at}`} className="nf-caption">
+                  {CONSENT_WORDS[entry.id] ?? entry.id}: withdrawn {ui.when(entry.at)}
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+/** Every review decision on this business, newest first, from the audit log. */
+export function DecisionHistory({ row, ui }: { row: BusinessQueueRow; ui: AdminUi }) {
+  if (row.history.length === 0) return null;
+  return (
+    <ui.DetailSection title="Decisions so far">
+        <ul className="mt-inline grid gap-inline">
+          {row.history.map((entry) => (
+            <li key={`${entry.at}-${entry.decision}`} className="nf-caption">
+              <span className="font-semibold">
+                {entry.decision === "approve"
+                  ? "Approved"
+                  : entry.decision === "reject"
+                    ? "Refused"
+                    : entry.decision === "more_info"
+                      ? "Sent back for a change"
+                      : entry.decision}
+              </span>{" "}
+              {ui.when(entry.at)}
+              {entry.reviewerName ? ` by ${entry.reviewerName}` : ""}
+              {entry.note ? ` · ${entry.note}` : ""}
+            </li>
+          ))}
+        </ul>
+      </ui.DetailSection>
+  );
+}
+
+/**
+ * The four rungs, each with its decision or its control. Every row on this
+ * queue is first party: `getBusinessQueue` filters on it, and a partner venue
+ * carries no ladder because the ladder is a record about a human being that
+ * Vallo checked. On the reviewer's own business the controls are withheld.
+ */
+export function BusinessLadder({ row, ui, own }: { row: BusinessQueueRow; ui: AdminUi; own: boolean }) {
+  const hasIdentityDocument = row.documents.some((doc) => doc.kind === "identity");
+  const decided = new Map(row.rungs.map((rung) => [rung.rung, rung]));
+  return (
+    <ui.DetailSection title="The verification ladder">
+      <p className="nf-caption">
+        One rung, one decision, one row. The level is the rungs passed with no gap below them
+        and is computed by the database, never typed. The identity rung is the only thing in
+        the product that means a human was checked, and a restaurant still shows no mark of any
+        kind on its own page, so nothing here should be described to a host as
+        a badge.
+      </p>
+      {RUNGS.map(({ rung, label, meaning }) => {
+        const already = decided.get(rung);
+        return (
+          <div key={rung} className="border-t border-[var(--nf-brand-edge-soft)] py-row">
+            <div className="flex flex-wrap items-center gap-inline">
+              <span className="nf-body font-semibold text-content">{label}</span>
+              {already && (
+                <ui.StatusChip
+                  label={already.status === "passed" ? "Passed" : "Did not pass"}
+                  tone={already.status === "passed" ? "success" : "danger"}
+                />
+              )}
+            </div>
+            <p className="nf-caption mt-inline-tight">{meaning}</p>
+            {already && (
+              <p className="nf-caption mt-inline-tight">
+                {ui.when(already.decidedAt)}
+                {already.reviewerName ? ` by ${already.reviewerName}` : ""}
+                {already.note ? ` · ${already.note}` : ""}
+              </p>
+            )}
+            {own ? null : (
+              <RungDecision
+                businessId={row.id}
+                rung={rung}
+                label={label}
+                evidenced={rung !== "identity" || hasIdentityDocument}
+                missingEvidence={
+                  rung === "identity"
+                    ? "No identity document is on file, so there is nothing to check a person against. This rung is what the verified mark is derived from, and it cannot be recorded on nothing."
+                    : undefined
+                }
+              />
+            )}
+          </div>
+        );
+      })}
+    </ui.DetailSection>
+  );
+}

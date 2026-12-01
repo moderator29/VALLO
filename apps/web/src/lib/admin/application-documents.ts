@@ -34,6 +34,12 @@ export type ExpectedDocument = {
   sent: SentDocument[];
   /** False for a document that was sent but that this form does not ask for. */
   expected: boolean;
+  /**
+   * Asked for, but the form lets them go without it (a host's authority to
+   * act for the business). Drawn with its cross when it is not there, never
+   * counted as missing and never put in the note.
+   */
+  optional?: boolean;
 };
 
 const LABEL: Record<string, string> = {
@@ -106,7 +112,7 @@ export function documentChecklist(application: {
 }
 
 export function missingDocuments(rows: readonly ExpectedDocument[]): ExpectedDocument[] {
-  return rows.filter((row) => row.expected && row.sent.length === 0);
+  return rows.filter((row) => row.expected && !row.optional && row.sent.length === 0);
 }
 
 /** "1 document missing: ID photo", or null when nothing is. */

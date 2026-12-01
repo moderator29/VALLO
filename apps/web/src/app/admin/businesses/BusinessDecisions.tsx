@@ -47,6 +47,8 @@ export function BusinessReviewDecision({
   businessId,
   name,
   offered = ["approve", "more_info", "reject"],
+  initialNote = "",
+  askFirst = false,
 }: {
   businessId: string;
   name: string;
@@ -56,10 +58,18 @@ export function BusinessReviewDecision({
    * pressing it changed nothing but sent the owner a second approval.
    */
   offered?: readonly BusinessDecision[];
+  /**
+   * The note the field opens with. The review screen writes it when the
+   * application is missing something, naming what (`businessMissingMessage`);
+   * every word can be changed before it is sent (1 December 2026).
+   */
+  initialNote?: string;
+  /** Something is missing: asking for it is the first and the primary hand. */
+  askFirst?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useSafeTransition();
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(initialNote);
 
   const run = (decision: "approve" | "more_info" | "reject"): void => {
     startTransition(async () => {
@@ -102,12 +112,23 @@ export function BusinessReviewDecision({
       />
 
       <div className="mt-row flex flex-wrap gap-inline">
+        {askFirst && offered.includes("more_info") && (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={pending || !canWrite}
+            title={canWrite ? undefined : "Say what needs changing first"}
+            onClick={() => run("more_info")}
+          >
+            Ask for more information
+          </Button>
+        )}
         {offered.includes("approve") && (
-          <Button variant="primary" size="sm" disabled={pending} onClick={() => run("approve")}>
+          <Button variant={askFirst ? "secondary" : "primary"} size="sm" disabled={pending} onClick={() => run("approve")}>
             {pending ? "Working" : "Approve"}
           </Button>
         )}
-        {offered.includes("more_info") && (
+        {!askFirst && offered.includes("more_info") && (
           <Button
             variant="secondary"
             size="sm"
@@ -115,7 +136,7 @@ export function BusinessReviewDecision({
             title={canWrite ? undefined : "Say what needs changing first"}
             onClick={() => run("more_info")}
           >
-            Ask for a change
+            Ask for more information
           </Button>
         )}
         {offered.includes("reject") && (

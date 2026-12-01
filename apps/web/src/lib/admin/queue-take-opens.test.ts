@@ -51,6 +51,12 @@ describe("taking a row", () => {
     await expect(takeRow(form("ticket"))).rejects.toThrow(`REDIRECT /admin/support?ticket=${ID}&claim=taken`);
   });
 
+  it("opens a host application's own review screen", async () => {
+    rpc.mockResolvedValue({ data: { status: "ok" }, error: null });
+    await expect(takeRow(form("business", { tab: "businesses" }))).rejects.toThrow(`REDIRECT /admin/businesses/${ID}?claim=taken`);
+    expect(rpc).toHaveBeenCalledWith("queue_take", { p_kind: "business", p_item: ID });
+  });
+
   it("goes back to the queue when somebody else holds it", async () => {
     rpc.mockResolvedValue({ data: { status: "taken" }, error: null });
     await expect(takeRow(form("application", { tab: "applications" }))).rejects.toThrow("REDIRECT /admin/queue?tab=applications&claim=held");

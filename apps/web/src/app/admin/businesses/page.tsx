@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { getDictionary, type Locale } from "@vallo/i18n";
 import { getLocale } from "@/lib/locale";
-import { resolveSession } from "@/lib/actions/session";
-import { BUSINESS_STATUSES, getBusinessQueue } from "@/lib/admin/business-queries";
+import { BUSINESS_STATUSES, getBusinessQueue, type BusinessQueueRow } from "@/lib/admin/business-queries";
+import { businessDocumentChecklist, businessMissingItems, businessMissingSummary } from "@/lib/admin/business-review";
 import { QUEUE_PAGE_SIZE } from "@/lib/admin/queue-filter";
 import { adminUi, type AdminUi } from "../_components/ui";
 import { PageHead } from "../_components/panels";
+import { QueueTable, shortRef, type QueueRowData } from "../_components/QueueTable";
 import {
   QueueFilters,
   QueuePager,
@@ -13,7 +14,6 @@ import {
   readQueueQuery,
   type QueueStatusOption,
 } from "../_components/QueueFilters";
-import { BusinessCard } from "./BusinessCard";
 
 export const metadata: Metadata = {
   title: "Businesses",
@@ -43,6 +43,11 @@ export const dynamic = "force-dynamic";
  * ---------------------------------------------------------------------------
  * WHAT A REVIEWER IS SHOWN, AND WHY EACH PART EARNS ITS PLACE.
  *
+ * Since 1 December 2026 this desk is a list of rows, each with what is
+ * missing under its name, and each opens its own review screen
+ * (`[id]/page.tsx`), where everything below is drawn in review order, after
+ * every document the host wizard asks for. The reasoning stands:
+ *
  * The readiness list first, because it is the answer to the only question the
  * reviewer is actually here to settle: can this go live, and if not, what is
  * missing. It separates what BLOCKS publishing from what merely makes the page
@@ -52,7 +57,7 @@ export const dynamic = "force-dynamic";
  * Then the application: the representative, the CAC number to compare against
  * the free public search, the bank name the BANK returned beside the names on
  * the paperwork, the three consents as three dated facts, and the documents
- * behind short-lived signed URLs.
+ * streamed from our own origin (`/api/documents/<id>`).
  *
  * Then the ladder, and then the decisions.
  *
@@ -89,14 +94,6 @@ export default async function AdminBusinessesPage({
   const params = await searchParams;
   const query = readQueueQuery(params);
   const narrowed = queueNarrowed(query);
-  /* Who is reading, so a reviewer's own business is drawn without the
-     controls the actions would refuse them (`isOwnBusiness`). The session is
-     read once per request. */
-  const session = await resolveSession();
-  /* The founder may decide their own business; everybody else's own case is withheld. */
-  const founder =
-    session.state === "signed-in" ? (await session.supabase.rpc("am_i_founder" as never)).data === true : false;
-  const viewerId = session.state === "signed-in" && !founder ? session.user.id : null;
   const queue = await getBusinessQueue({
     ...(query.q ? { q: query.q } : {}),
     ...(query.status ? { status: query.status } : {}),
@@ -139,11 +136,16 @@ export default async function AdminBusinessesPage({
           />
         )
       ) : (
-        <ul className="nf-queue-list">
-          {rows.map((row) => (
-            <BusinessCard key={row.id} row={row} ui={ui} viewerId={viewerId} />
-          ))}
-        </ul>
+        /* ONE ROW PER APPLICATION, EACH OPENING ITS OWN REVIEW SCREEN
+           (1 December 2026), as the agent applications desk does. The card
+           that read the whole application inline is that screen now, with
+           every document the wizard asks for, a cross on what was not sent,
+           and the decision. What is missing is on the row already. */
+        <QueueTable
+          heads={t.uiCommon.console.table}
+          label="Host applications"
+          rows={rows.map((row) => businessRow(row, ui))}
+        />
       )}
 
       <QueuePager
@@ -155,4 +157,25 @@ export default async function AdminBusinessesPage({
       />
     </div>
   );
+}
+
+/** The dense row a host application takes in the console table. */
+function businessRow(row: BusinessQueueRow, ui: AdminUi): QueueRowData {
+  const missing = businessMissingSummary(businessDocumentChecklist(row), businessMissingItems(row));
+  return {
+    id: row.id,
+    href: `/admin/businesses/${row.id}`,
+    /* What is missing, on the row, before anybody opens it. */
+    ...(missing ? { sub: missing } : {}),
+    reference: shortRef("BIZ", row.id),
+    type: "Business",
+    icon: "building-hotel",
+    title: row.name,
+    place: [row.area, row.city, row.stateCode].filter(Boolean).join(", "),
+    detail: ui.columnLabel("businessKind", row.kind),
+    detailSub: row.representativeName ?? row.email ?? undefined,
+    status: row.status,
+    statusLabel: ui.statusLabel(row.status),
+    submitted: ui.when(row.submittedAt ?? row.createdAt),
+  };
 }
