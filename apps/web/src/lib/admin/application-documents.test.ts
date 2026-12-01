@@ -21,7 +21,7 @@ describe("what an application should have sent (1 December 2026)", () => {
     const message = missingDocumentsMessage(rows);
     expect(message).toContain("photo of your ID");
     expect(message).not.toContain("selfie");
-    expect(message).not.toMatch(/[–—]/);
+    expect(message).not.toMatch(/[\u2013\u2014]/);
   });
 
   it("says nothing is missing when both were sent", () => {
