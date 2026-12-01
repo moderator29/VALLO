@@ -2084,9 +2084,7 @@
   :root[data-theme="light"] .nf-intel .nf-intel-tilecard {
     border-color: color-mix(in oklab, var(--nf-brand-primary) 14%, transparent);
     background: #ffffff;
-    box-shadow:
-      0 1px 2px color-mix(in oklab, var(--nf-brand-primary) 6%, transparent),
-      0 8px 24px -12px color-mix(in oklab, var(--nf-brand-primary) 18%, transparent);
+    box-shadow: var(--nf-elevation-raised);
   }
   /* The glyph tile inside a card: quieter against white than it was against
      the old wash, so the card reads title first and icon second. */

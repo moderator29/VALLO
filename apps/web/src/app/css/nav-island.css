@@ -317,7 +317,7 @@
     padding-inline: 0.375rem;
     padding-block: 0.0625rem;
     border: 1px solid color-mix(in oklab, var(--nf-content-muted) 28%, transparent);
-    border-radius: var(--nf-radius-pill, 999px);
+    border-radius: var(--nf-radius-pill);
     background: color-mix(in oklab, var(--nf-content-muted) 10%, transparent);
     color: var(--nf-content-secondary);
     /* The island's own small-caps size, never a one-off: nothing in this
