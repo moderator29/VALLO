@@ -203,7 +203,7 @@ export default async function AdminListingsPage({
               base={base}
               query={query}
               common={common}
-              searchPlaceholder="Search by title or city"
+              searchPlaceholder="Search by title, city or reference"
             />
           </>
         }

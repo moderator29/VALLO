@@ -125,7 +125,7 @@ export default async function AdminBusinessesPage({
         query={query}
         common={common}
         statuses={STATUS_FILTERS(ui)}
-        searchPlaceholder="Search by name or city"
+        searchPlaceholder="Search by name, city, email, phone or CAC number"
       />
 
       {rows.length === 0 ? (

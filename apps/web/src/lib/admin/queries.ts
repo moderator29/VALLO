@@ -14,6 +14,7 @@ import { qualityChecks, type QualityCheck } from "./listing-checks";
 import {
   lagosDayEnd,
   lagosDayStart,
+  applicationSearch,
   orSafe,
   pageRange,
   pickStatus,
@@ -107,6 +108,8 @@ export type QueueCounts = {
   payouts: number;
   /** The verification desk: ID, selfie, address and business documents nobody has decided yet. */
   verification?: number;
+  /** The businesses desk: hotel, shortlet and restaurant applications waiting on a decision (1 December 2026). */
+  businesses?: number;
 };
 
 /**
@@ -168,6 +171,7 @@ export const getQueueCounts = cache(async (): Promise<AdminRead<QueueCounts>> =>
       claims,
       referralWork,
       verification,
+      businesses,
     ] = await Promise.all([
       !may("moderation") ? none : admin.from("message_flags").select("id", { count: "exact", head: true }).eq("status", "open"),
       !may("operations") ? none : admin.from("risk_alerts").select("id", { count: "exact", head: true }).eq("status", "open"),
@@ -208,6 +212,14 @@ export const getQueueCounts = cache(async (): Promise<AdminRead<QueueCounts>> =>
         .select("id", { count: "exact", head: true })
         .eq("review_status", "pending")
         .in("kind", ["identity", "selfie", "address", "business"]),
+      /* The same rows the businesses desk counts as waiting (`getBusinessQueue`):
+         first party, not an example, not yet decided. */
+      !(may("kyc_review") || may("listing_approval") || may("business_development")) ? none : admin
+        .from("businesses")
+        .select("id", { count: "exact", head: true })
+        .eq("source", "first_party")
+        .eq("is_demo", false)
+        .in("status", ["SUBMITTED", "UNDER_REVIEW", "MORE_INFO_REQUIRED"]),
     ]);
 
     return {
@@ -231,6 +243,7 @@ export const getQueueCounts = cache(async (): Promise<AdminRead<QueueCounts>> =>
         referrals: referralWork?.referrals ?? 0,
         payouts: referralWork?.payouts ?? 0,
         verification: verification.count ?? 0,
+        businesses: businesses.count ?? 0,
       },
     };
   } catch {
@@ -638,6 +651,53 @@ export async function getReports(
   }
 }
 
+/**
+ * ONE REPORT, BY ITS ID, FOR ITS OWN REVIEW SCREEN (1 December 2026). The
+ * same shape as a row of `getReports`, with the reporter's and the closer's
+ * names resolved the same way.
+ */
+export async function getReport(id: string): Promise<AdminRead<(ReportView & { reporterId: string }) | null>> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { state: "ok", data: null };
+  const admin = await adminClient("moderation");
+  if (!admin) return UNAVAILABLE;
+  try {
+    const { data: row, error } = await admin
+      .from("reports")
+      .select("id, reporter_id, target_type, target_id, category, reason, status, created_at, resolved_at, resolved_by")
+      .eq("id", id)
+      .maybeSingle();
+    await reportReadError("read.admin.getReport", error);
+    if (error) return UNAVAILABLE;
+    if (!row) return { state: "ok", data: null };
+    const peopleIds = [row.reporter_id, row.resolved_by].filter((value): value is string => Boolean(value));
+    const names = new Map<string, string>();
+    if (peopleIds.length > 0) {
+      const { data: profiles } = await admin.from("profiles").select("id, display_name").in("id", peopleIds);
+      for (const profile of profiles ?? []) {
+        if (profile.display_name) names.set(profile.id, profile.display_name);
+      }
+    }
+    return {
+      state: "ok",
+      data: {
+        id: row.id,
+        reporterId: row.reporter_id,
+        reporterName: names.get(row.reporter_id) ?? "A Vallo member",
+        targetType: row.target_type,
+        targetId: row.target_id,
+        category: row.category,
+        reason: row.reason,
+        status: row.status,
+        createdAt: row.created_at,
+        resolvedAt: row.resolved_at,
+        resolvedByName: row.resolved_by ? (names.get(row.resolved_by) ?? null) : null,
+      },
+    };
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
 /** ------------------------------------------------------- agent applications */
 
 export type ApplicationView = {
@@ -851,10 +911,10 @@ export type ApplicationQueue = { waiting: ApplicationView[]; decided: Applicatio
  * operator asked for, and does not get a pager, which would be a lie about what
  * the read knows.
  *
- * THE SEARCH IS OVER THE NAMES A REVIEWER HAS. `full_name` and `business_name`,
- * joined with `.or()`. Not the email, because an application's email is on the
- * auth user rather than on this row, and not the id, because an id is how you
- * find a row you already have.
+ * THE SEARCH IS OVER EVERYTHING A REVIEWER IS HANDED (1 December 2026): the
+ * names, the reference, the email and the phone (`applicationSearch`). It was
+ * the two names alone, so the unified queue, which opens this desk by the
+ * reference, answered "Nothing matched that" for a row it had just listed.
  *
  * THE STATUS CHIP NARROWS BOTH BUCKETS, and one of them always empties, because
  * every value of `agent_application_status` belongs to exactly one bucket. That
@@ -891,7 +951,7 @@ export async function getAgentApplications(
     ): T => {
       let next = builder;
       if (term.length > 0) {
-        next = next.or(`full_name.ilike.${orSafe(`%${term}%`)},business_name.ilike.${orSafe(`%${term}%`)}`);
+        next = next.or(applicationSearch(term));
       }
       if (filter?.from) next = next.gte("created_at", lagosDayStart(filter.from));
       if (filter?.to) next = next.lte("created_at", lagosDayEnd(filter.to));
@@ -931,6 +991,29 @@ export async function getAgentApplications(
         decided: withDocuments(decided.data ?? []),
       },
     };
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+/**
+ * ONE APPLICATION, BY ITS ID, FOR ITS OWN REVIEW SCREEN (1 December 2026).
+ *
+ * The same columns and the same described documents as the queue, so the
+ * review screen and the queue can never disagree about what was sent. Null
+ * when there is no such row; "unavailable" when it could not be read.
+ */
+export async function getAgentApplication(id: string): Promise<AdminRead<ApplicationView | null>> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { state: "ok", data: null };
+  const admin = await adminClient("kyc_review");
+  if (!admin) return UNAVAILABLE;
+  try {
+    const { data, error } = await admin.from("agent_applications").select(APPLICATION_COLUMNS).eq("id", id).maybeSingle();
+    await reportReadError("read.admin.getAgentApplication", error);
+    if (error) return UNAVAILABLE;
+    if (!data) return { state: "ok", data: null };
+    const row = data as unknown as ApplicationRow;
+    return { state: "ok", data: toApplicationView(row, describeDocuments(row.agent_documents)) };
   } catch {
     return UNAVAILABLE;
   }
@@ -1272,7 +1355,8 @@ export type ListingQueue = {
  * walks the waiting bucket and the decided list stays exactly as it was.
  *
  * The search is over the title and the city, which is how a reviewer describes
- * a listing to a colleague: "the Lekki three-bed". Not the address, which is
+ * a listing to a colleague: "the Lekki three-bed", and over the reference the
+ * queue and every row print. Not the address, which is
  * the one field on this row that identifies somebody's home rather than a
  * property, and putting it behind a free-text search on an operator console is
  * a wider exposure than a queue needs.
@@ -1303,7 +1387,12 @@ export async function getListingSubmissions(
       builder: T,
     ): T => {
       let next = builder;
-      if (term.length > 0) next = next.or(`title.ilike.${orSafe(`%${term}%`)},city.ilike.${orSafe(`%${term}%`)}`);
+      /* The reference too (1 December 2026): the queue and every listing row
+         print it, so it is what an operator copies and searches for. */
+      if (term.length > 0) {
+        const like = orSafe(`%${term}%`);
+        next = next.or(`title.ilike.${like},city.ilike.${like},reference.ilike.${like}`);
+      }
       /* EXAMPLES NEVER WAIT ON A REVIEWER (1 December 2026, the founder: "so
          I can see the real things that needs me"). The example catalogue is
          published on purpose and has its own desk (Examples); in this queue it

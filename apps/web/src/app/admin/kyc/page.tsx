@@ -39,8 +39,9 @@ export const dynamic = "force-dynamic";
  * `reviewKycDocument` and through it `review_kyc_document`, which writes the
  * audit row and notifies the person).
  *
- * Status and date narrow the read; there is still NO SEARCH BOX, for the reason
- * `getKycQueue` gives: the subject's name is not on the document row.
+ * Status, date and a search narrow the read. The search resolves the person
+ * first (`subjectsFor` in kyc-queries), because the subject's name is not on
+ * the document row.
  *
  * THE FIGURES are `getVerificationSummary` (lib/admin/reads/verification):
  * exact counts, never `getKycQueue`'s `pendingCount`, which is counted over a
@@ -65,11 +66,13 @@ export default async function AdminKycPage({
   const ui = adminUi(t, locale);
 
   const query = readQueueQuery(await searchParams);
-  /* Not `queueNarrowed`, which counts `q`: there is no search box here, so a
-     hand-typed `?q=` must not light up the no-match state. */
-  const narrowed = Boolean(query.status || query.from || query.to);
+  /* The search box is back (1 December 2026): a name, a reference, an email,
+     a phone, or the account id the listing desk's identity row links here
+     with. `getKycQueue` resolves the person first, then their documents. */
+  const narrowed = Boolean(query.q || query.status || query.from || query.to);
   const [read, summary, selfie] = await Promise.all([
     getKycQueue({
+      ...(query.q ? { q: query.q } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.from ? { from: query.from } : {}),
       ...(query.to ? { to: query.to } : {}),
@@ -105,7 +108,7 @@ export default async function AdminKycPage({
       base="/admin/kyc"
       query={query}
       common={common}
-      searchable={false}
+      searchPlaceholder="Search by name, reference, email or phone"
       statuses={statusFilters(ui)}
     />
   );

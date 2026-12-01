@@ -147,7 +147,8 @@ export async function QueueFilters({
   /**
    * False where the queue genuinely cannot be searched.
    *
-   * Not a convenience. `/admin/kyc` is the case: the field a reviewer
+   * Not a convenience. `/admin/kyc` was the case until 1 December 2026, when
+   * its read learned to resolve the person first (`subjectsFor`): the field a reviewer
    * recognises a row by is the subject's NAME, which is not on the document
    * row and is resolved afterwards through two different paths. A box that
    * searched one of those paths would quietly miss the rows filed under the

@@ -152,3 +152,38 @@ export function isNarrowed(filter: AdminQueueFilter | undefined): boolean {
 export function orSafe(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
+
+/**
+ * The digits of a search term worth matching against a stored phone number,
+ * or null when the term is not a phone number. Phones are stored as
+ * `+234XXXXXXXXXX`; an operator types `0803 123 4567`, `+234 803...` or
+ * `234803...`. The last ten digits are the same in all of them, so those are
+ * what is matched.
+ */
+export function phoneDigits(term: string): string | null {
+  const digits = term.replace(/\D/g, "");
+  if (digits.length < 7) return null;
+  if (digits.length > 10) return digits.slice(-10);
+  return digits.replace(/^0/, "");
+}
+
+/**
+ * THE SEARCH OVER AN APPLICATION, AS ONE `.or()` (1 December 2026).
+ *
+ * The founder tapped a queue row for "VL-AGT-14229" and the applications desk
+ * answered "Nothing matched that": the queue handed the desk the reference and
+ * the desk searched only the two name columns. An operator has a reference,
+ * an email address or a phone number far more often than a spelling of a
+ * name, so all five are searched, and a phone number typed in any of its
+ * usual shapes meets the stored `+234` form.
+ *
+ * `term` is expected already stripped of PostgREST structure characters; each
+ * value is quoted again through `orSafe`.
+ */
+export function applicationSearch(term: string): string {
+  const like = orSafe(`%${term}%`);
+  const parts = ["full_name", "business_name", "reference", "email", "phone"].map((column) => `${column}.ilike.${like}`);
+  const digits = phoneDigits(term);
+  if (digits && digits !== term) parts.push(`phone.ilike.${orSafe(`%${digits}%`)}`);
+  return parts.join(",");
+}

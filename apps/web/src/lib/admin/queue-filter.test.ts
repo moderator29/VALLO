@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { orSafe } from "./queue-filter";
+import { applicationSearch, orSafe, phoneDigits } from "./queue-filter";
 
 /**
  * `.or()` takes a PostgREST filter EXPRESSION, not a value, and that grammar is
@@ -41,5 +41,22 @@ describe("orSafe", () => {
 
   it("leaves an ordinary term alone apart from the wrapper", () => {
     expect(orSafe("%lagos%")).toBe('"%lagos%"');
+  });
+});
+
+/* 1 December 2026: the queue passed "VL-AGT-14229" and the desk searched only names. */
+describe("applicationSearch", () => {
+  it("searches the reference, the email and the phone, not only the names", () => {
+    const or = applicationSearch("VL-AGT-14229");
+    for (const column of ["full_name", "business_name", "reference", "email", "phone"]) {
+      expect(or).toContain(`${column}.ilike."%VL-AGT-14229%"`);
+    }
+  });
+
+  it("meets a phone typed the local way against the stored +234 form", () => {
+    expect(phoneDigits("0803 123 4567")).toBe("8031234567");
+    expect(phoneDigits("+234 803 123 4567")).toBe("8031234567");
+    expect(phoneDigits("VL-AGT-14229")).toBe(null);
+    expect(applicationSearch("0803 123 4567")).toContain('phone.ilike."%8031234567%"');
   });
 });

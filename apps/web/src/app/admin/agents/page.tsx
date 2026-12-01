@@ -496,7 +496,7 @@ export default async function AdminAgentsPage({
         query={query}
         common={common}
         statuses={statusFilters(ui)}
-        searchPlaceholder="Search by name or business"
+        searchPlaceholder="Search by name, reference, email or phone"
       />
 
       {waiting.length === 0 && decided.length === 0 && narrowed ? (

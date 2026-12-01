@@ -214,8 +214,9 @@ function looksMismatched(payout: string | null, ...against: (string | null)[]): 
  *
  * The search is over the business name and the city, which is how a reviewer
  * describes an application to a colleague ("the Ikoyi guest house"). Not the
- * address, which identifies somebody's premises rather than a business, and
- * not the CAC number, which is a lookup rather than a search. The term is
+ * address, which identifies somebody's premises rather than a business. The
+ * email, phone, CAC number and registered name are searched too, because those
+ * are what a host or a colleague quotes. The term is
  * stripped of the characters PostgREST's `or` grammar treats as structure
  * before it is interpolated (`orSafe`).
  */
@@ -237,7 +238,12 @@ export async function getBusinessQueue(
     if (status) select = select.eq("status", status);
     else select = select.neq("status", "DRAFT");
     if (term.length > 0) {
-      select = select.or(`name.ilike.${orSafe(`%${term}%`)},city.ilike.${orSafe(`%${term}%`)}`);
+      /* And what a host hands support (1 December 2026): the email, the
+         phone, the CAC number and the registered name. */
+      const like = orSafe(`%${term}%`);
+      select = select.or(
+        `name.ilike.${like},city.ilike.${like},email.ilike.${like},phone.ilike.${like},cac_number.ilike.${like},registered_name.ilike.${like}`,
+      );
     }
     if (filter?.from) select = select.gte("created_at", lagosDayStart(filter.from));
     if (filter?.to) select = select.lte("created_at", lagosDayEnd(filter.to));

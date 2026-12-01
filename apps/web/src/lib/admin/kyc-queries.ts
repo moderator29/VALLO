@@ -7,7 +7,7 @@ import { Constants, type Database } from "../supabase/database.types";
 import { documentMedia, type DocumentMedia } from "./documents";
 import { requireAdmin } from "./guard";
 import { createAdminClient } from "../supabase/admin";
-import { lagosDayEnd, lagosDayStart, pickStatus, type AdminQueueFilter } from "./queue-filter";
+import { applicationSearch, lagosDayEnd, lagosDayStart, pickStatus, type AdminQueueFilter } from "./queue-filter";
 import type { AdminRead } from "./money-queries";
 import { personName, type ConsentRow } from "./member-file-rules";
 
@@ -152,7 +152,9 @@ function isTooOld(kind: string, issuedOn: string | null): boolean {
  * decision is taken with everything in view.
  */
 /*
- * NARROWED BY STATUS AND BY DATE, AND DELIBERATELY NOT BY FREE TEXT.
+ * NARROWED BY STATUS AND BY DATE, AND (SINCE 1 DECEMBER 2026) BY WHO: see
+ * `subjectsFor` below for how a search is answered without the fault this
+ * note describes. What follows is why a plain name search was refused.
  *
  * The other queues in this console search the field an operator recognises a
  * row by. Here that field is the SUBJECT'S NAME, and the name is not on
@@ -171,6 +173,35 @@ function isTooOld(kind: string, issuedOn: string | null): boolean {
  * searchable properly means a name column on the document row or a view that
  * joins one, which is a schema question.
  */
+/**
+ * WHO A SEARCH NAMES, RESOLVED BEFORE THE DOCUMENTS ARE READ (1 December 2026).
+ *
+ * The note above is right that the subject's name is not on the document row,
+ * and wrong that this leaves only a post-filter. The term is resolved to
+ * people FIRST, then pushed into the document query along BOTH paths a
+ * document can name its subject by (`uploader_id`, and `application_id` for the
+ * older shape), so nothing the 300-row cap would have dropped is missed and no
+ * older document is skipped. A term is an account id (a uuid, as the listing
+ * desk's identity row links here with), or anything the applications desk
+ * searches: a name, a reference, an email or a phone. Uuids only, nothing
+ * typed, reaches the `in` lists.
+ */
+async function subjectsFor(
+  db: SupabaseClient<Database>,
+  term: string,
+): Promise<{ userIds: string[]; applicationIds: string[] } | null> {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const byAccount = UUID.test(term);
+  const base = db.from("agent_applications").select("id, user_id");
+  const { data, error } = await (byAccount ? base.eq("user_id", term.toLowerCase()) : base.or(applicationSearch(term))).limit(50);
+  if (error) return null;
+  const rows = (data ?? []) as { id: string; user_id: string | null }[];
+  return {
+    userIds: [...new Set([...(byAccount ? [term.toLowerCase()] : []), ...rows.map((row) => row.user_id)].filter((id): id is string => typeof id === "string" && UUID.test(id)))],
+    applicationIds: rows.map((row) => row.id).filter((id) => UUID.test(id)),
+  };
+}
+
 export async function getKycQueue(filter?: AdminQueueFilter): Promise<AdminRead<KycQueue>> {
   const access = await requireAdmin("kyc_review");
   if (access.state !== "admin") return UNAVAILABLE;
@@ -179,6 +210,21 @@ export async function getKycQueue(filter?: AdminQueueFilter): Promise<AdminRead<
 
   try {
     let select = access.supabase.from("agent_documents").select(DOCUMENT_COLUMNS);
+    /* The subject first, then their documents (1 December 2026): see
+       `subjectsFor`. A term that names nobody is an empty queue, honestly. */
+    const term = (filter?.q ?? "").replace(/[,()*"\\]/g, "").trim();
+    if (term.length > 0) {
+      const subjects = await subjectsFor(access.supabase, term);
+      if (!subjects) return UNAVAILABLE;
+      if (subjects.userIds.length === 0 && subjects.applicationIds.length === 0) {
+        return { state: "ok", data: { waiting: [], decided: [], pendingCount: 0 } };
+      }
+      const paths = [
+        ...(subjects.userIds.length > 0 ? [`uploader_id.in.(${subjects.userIds.join(",")})`] : []),
+        ...(subjects.applicationIds.length > 0 ? [`application_id.in.(${subjects.applicationIds.join(",")})`] : []),
+      ];
+      select = select.or(paths.join(","));
+    }
     if (review) select = select.eq("review_status", review);
     if (filter?.from) select = select.gte("uploaded_at", lagosDayStart(filter.from));
     if (filter?.to) select = select.lte("uploaded_at", lagosDayEnd(filter.to));
