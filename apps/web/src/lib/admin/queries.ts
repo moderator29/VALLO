@@ -1299,11 +1299,16 @@ export async function getListingSubmissions(
   const decidedStatuses = ["PUBLISHED", "REJECTED", "SUSPENDED"] as const;
 
   try {
-    const narrow = <T extends { or: (f: string) => T; gte: (c: string, v: string) => T; lte: (c: string, v: string) => T }>(
+    const narrow = <T extends { or: (f: string) => T; eq: (c: string, v: boolean) => T; gte: (c: string, v: string) => T; lte: (c: string, v: string) => T }>(
       builder: T,
     ): T => {
       let next = builder;
       if (term.length > 0) next = next.or(`title.ilike.${orSafe(`%${term}%`)},city.ilike.${orSafe(`%${term}%`)}`);
+      /* EXAMPLES NEVER WAIT ON A REVIEWER (1 December 2026, the founder: "so
+         I can see the real things that needs me"). The example catalogue is
+         published on purpose and has its own desk (Examples); in this queue it
+         buried the real submissions under a hundred rows nobody has to act on. */
+      next = next.eq("is_demo", false);
       if (filter?.from) next = next.gte("created_at", lagosDayStart(filter.from));
       if (filter?.to) next = next.lte("created_at", lagosDayEnd(filter.to));
       return next;

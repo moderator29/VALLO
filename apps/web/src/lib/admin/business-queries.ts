@@ -230,7 +230,10 @@ export async function getBusinessQueue(
   const { from, to } = pageRange(filter);
 
   try {
-    let select = admin.from("businesses").select(BUSINESS_COLUMNS).eq("source", "first_party");
+    /* Examples are left out of the review queue and its waiting count: they
+       are published on purpose, live on the Examples desk, and buried the
+       real applications here (1 December 2026). */
+    let select = admin.from("businesses").select(BUSINESS_COLUMNS).eq("source", "first_party").eq("is_demo", false);
     if (status) select = select.eq("status", status);
     else select = select.neq("status", "DRAFT");
     if (term.length > 0) {
@@ -248,6 +251,7 @@ export async function getBusinessQueue(
         .from("businesses")
         .select("id", { count: "exact", head: true })
         .eq("source", "first_party")
+        .eq("is_demo", false)
         .in("status", [...WAITING]),
     ]);
     if (listed.error) return UNAVAILABLE;
