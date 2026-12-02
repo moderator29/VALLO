@@ -161,10 +161,44 @@ describe("answering a reviewer who asked for more (SUP-05)", () => {
   });
 });
 
+describe("any document the review asks for (1 December 2026)", () => {
+  beforeEach(() => {
+    calls = [];
+    applicationStatus = "MORE_INFO_REQUIRED";
+    earlierDocuments = [];
+  });
+
+  it("files a selfie, a proof of ownership and a principal's letter against the application", async () => {
+    const result = await respondToReview({
+      documents: [
+        { kind: "selfie", path: `${USER}/batch/response-selfie.jpg` },
+        { kind: "ownership", path: `${USER}/batch/response-ownership.pdf` },
+        { kind: "association", path: `${USER}/batch/response-association.pdf` },
+      ],
+      acceptTerms: true,
+      acceptPayOnVallo: true,
+    });
+    expect(result.ok).toBe(true);
+    const doc = calls.find((c) => c.table === "agent_documents" && c.op === "insert");
+    const rows = doc?.payload as { application_id: string; kind: string }[];
+    expect(rows.map((row) => [row.kind, row.application_id])).toEqual([
+      ["selfie", "app-1"],
+      ["ownership", "app-1"],
+      ["association", "app-1"],
+    ]);
+  });
+
+  it("takes one of every kind at once", () => {
+    const documents = ["identity", "selfie", "address", "business", "ownership", "association"].map((kind) => ({ kind, path: `${USER}/b/${kind}.jpg` }));
+    expect(reviewResponseSchema.safeParse({ documents }).success).toBe(true);
+    expect(reviewResponseSchema.safeParse({ documents: [...documents, documents[0]] }).success).toBe(false);
+  });
+});
+
 describe("the response schema", () => {
   it("caps the answer and the document kinds", () => {
     expect(reviewResponseSchema.safeParse({ answer: "x".repeat(2001) }).success).toBe(false);
-    expect(reviewResponseSchema.safeParse({ documents: [{ kind: "ownership", path: "a/b" }] }).success).toBe(false);
+    expect(reviewResponseSchema.safeParse({ documents: [{ kind: "mandate", path: "a/b" }] }).success).toBe(false);
     expect(pathsBelongTo("u", [{ kind: "identity", path: "u/../v/x" }])).toBe(false);
   });
 });

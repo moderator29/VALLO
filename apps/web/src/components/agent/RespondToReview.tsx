@@ -8,7 +8,8 @@ import { TextArea } from "@/components/ui/Field";
 import { TYPE } from "@/components/app/Screen";
 import { UploadCard, newBatchId, type UploadState } from "@/components/supply/UploadCard";
 import { respondToReview } from "@/lib/agent/application-respond";
-import { RESPONSE_MAX_CHARS } from "@/lib/agent/application-respond-model";
+import { RESPONSE_MAX_CHARS, responseSlots, type ResponseKind } from "@/lib/agent/application-respond-model";
+import type { BrandIconName } from "@/design-system/icons/BrandIcon";
 import { WorkspaceAcceptance } from "@/components/legal/WorkspaceAcceptance";
 import { useSafeTransition } from "@/lib/ui/use-safe-transition";
 import { tapFailedOffline } from "@/lib/offline/tap-failed";
@@ -24,14 +25,38 @@ import { tapFailedOffline } from "@/lib/offline/tap-failed";
  * reviewer asks a business for is the CAC certificate, and with only an
  * identity and an address slot the applicant could send it only mislabelled
  * as one of those, or not at all.
+ *
+ * ANY DOCUMENT THE REVIEW CAN ASK FOR HAS A SLOT (1 December 2026). The
+ * review screen marks a missing selfie, an owner's proof of ownership or a
+ * firm's letter from its principal, and the reply could send none of them:
+ * an applicant asked for a selfie had nowhere to put one. Every kind the
+ * review can mark missing is offered now (`responseSlots`), through the same
+ * `UploadCard` and the same private bucket as registration, the selfie with
+ * registration's own photo-only picker. What the review asked for (`asked`:
+ * missing on the review screen, or named in the reviewer's note) is listed
+ * first under its own heading. A file sent here is filed against the same
+ * application, so the reviewer's red cross turns into the photo.
  */
-export function RespondToReview({ t, business = false }: { t: RespondCopy; business?: boolean }) {
+export function RespondToReview({
+  t,
+  business = false,
+  supplyRole = null,
+  asked = [],
+}: {
+  t: RespondCopy;
+  business?: boolean;
+  /** Which registration form filed it: an owner is offered the proof of ownership, a firm its principal's letter. */
+  supplyRole?: string | null;
+  /** The kinds the review asked for, in the order to offer them. */
+  asked?: readonly string[];
+}) {
   const copy = t.agent.status.respond;
   const [batchId] = useState(newBatchId);
   const [answer, setAnswer] = useState("");
-  const [identity, setIdentity] = useState<UploadState | null>(null);
-  const [address, setAddress] = useState<UploadState | null>(null);
-  const [registration, setRegistration] = useState<UploadState | null>(null);
+  const [files, setFiles] = useState<Partial<Record<ResponseKind, UploadState | null>>>({});
+  const slots = responseSlots({ supplyRole, type: business ? "business" : "individual", asked });
+  const askedSlots = slots.filter((slot) => slot.asked);
+  const otherSlots = slots.filter((slot) => !slot.asked);
   const [sent, setSent] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptPay, setAcceptPay] = useState(false);
@@ -53,11 +78,10 @@ export function RespondToReview({ t, business = false }: { t: RespondCopy; busin
       setAskedTicks(true);
       return;
     }
-    const documents = [
-      ...(identity ? [{ kind: "identity" as const, path: identity.path }] : []),
-      ...(address ? [{ kind: "address" as const, path: address.path }] : []),
-      ...(business && registration ? [{ kind: "business" as const, path: registration.path }] : []),
-    ];
+    const documents = slots.flatMap(({ kind }) => {
+      const file = files[kind];
+      return file ? [{ kind, path: file.path }] : [];
+    });
     startTransition(async () => {
       try {
         const result = await respondToReview({ answer, documents, acceptTerms, acceptPayOnVallo: acceptPay });
@@ -68,6 +92,27 @@ export function RespondToReview({ t, business = false }: { t: RespondCopy; busin
       }
     });
   }
+
+  /* One upload slot. The selfie takes a photo only, as at registration
+     (`AgentRegisterForm`); the rest take a photo or a PDF. A render helper,
+     not a component, so a re-render never remounts a card mid-upload. */
+  const uploadSlot = (kind: ResponseKind, isAsked: boolean) => {
+    const spec = SLOT[kind];
+    return (
+      <UploadCard
+        key={kind}
+        t={t}
+        object={spec.object}
+        title={spec.title(copy)}
+        body={isAsked ? copy.askedSlotBody : kind === "selfie" ? copy.attachSelfieBody : copy.attachBody}
+        slot={`response-${kind}`}
+        batchId={batchId}
+        value={files[kind] ?? null}
+        onChange={(next) => setFiles((current) => ({ ...current, [kind]: next }))}
+        {...(spec.accept ? { accept: spec.accept } : {})}
+      />
+    );
+  };
 
   return (
     <section aria-labelledby="respond-title" className="nf-panel nf-panel--card flex flex-col gap-md p-md sm:p-lg">
@@ -87,38 +132,20 @@ export function RespondToReview({ t, business = false }: { t: RespondCopy; busin
         rows={5}
       />
 
-      <UploadCard
-        t={t}
-        object="doc-shield"
-        title={copy.attachIdentityTitle}
-        body={copy.attachBody}
-        slot="response-identity"
-        batchId={batchId}
-        value={identity}
-        onChange={setIdentity}
-      />
-      <UploadCard
-        t={t}
-        object="doc-shield"
-        title={copy.attachAddressTitle}
-        body={copy.attachBody}
-        slot="response-address"
-        batchId={batchId}
-        value={address}
-        onChange={setAddress}
-      />
-      {business ? (
-        <UploadCard
-          t={t}
-          object="doc-shield"
-          title={copy.attachBusinessTitle}
-          body={copy.attachBody}
-          slot="response-business"
-          batchId={batchId}
-          value={registration}
-          onChange={setRegistration}
-        />
+      {askedSlots.length > 0 ? (
+        <div className="flex flex-col gap-sm" data-testid="respond-asked">
+          <div>
+            <h3 className={TYPE.rowTitle}>{copy.askedTitle}</h3>
+            <p className={`mt-inline-tight ${TYPE.rowMeta}`}>{copy.askedBody}</p>
+          </div>
+          {askedSlots.map((entry) => uploadSlot(entry.kind, true))}
+        </div>
       ) : null}
+
+      <div className="flex flex-col gap-sm" data-testid="respond-other">
+        {askedSlots.length > 0 ? <h3 className={TYPE.rowTitle}>{copy.otherTitle}</h3> : null}
+        {otherSlots.map((entry) => uploadSlot(entry.kind, false))}
+      </div>
 
       <WorkspaceAcceptance
         copy={t.payChoice}
@@ -136,3 +163,15 @@ export function RespondToReview({ t, business = false }: { t: RespondCopy; busin
     </section>
   );
 }
+
+type RespondWords = RespondCopy["agent"]["status"]["respond"];
+
+/** How each kind's slot is drawn. The glass objects are the registration forms' own. */
+const SLOT: Record<ResponseKind, { object: BrandIconName; title: (copy: RespondWords) => string; accept?: string }> = {
+  identity: { object: "id-card-check", title: (copy) => copy.attachIdentityTitle },
+  selfie: { object: "user-check", title: (copy) => copy.attachSelfieTitle, accept: "image/png,image/jpeg" },
+  address: { object: "doc-shield", title: (copy) => copy.attachAddressTitle },
+  business: { object: "doc-shield", title: (copy) => copy.attachBusinessTitle },
+  ownership: { object: "doc-home", title: (copy) => copy.attachOwnershipTitle },
+  association: { object: "doc-shield", title: (copy) => copy.attachAssociationTitle },
+};

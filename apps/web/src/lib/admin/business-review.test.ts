@@ -164,7 +164,7 @@ describe("the note Ask for more information opens with", () => {
     const note = businessMissingMessage(businessDocumentChecklist(row), items);
     expect(note.length).toBeLessThanOrEqual(BUSINESS_NOTE_MAX);
     expect(note.length).toBeGreaterThanOrEqual(12);
-    expect(note).toMatch(/And \d+ more things your application lists\./);
+    expect(note).toMatch(/Plus \d+ things? more that your application lists\./);
     expect(note).not.toMatch(DASHES);
   });
 });

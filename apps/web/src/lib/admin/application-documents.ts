@@ -22,6 +22,8 @@
  * Anything that WAS sent and is not on the list is still shown, after it.
  */
 
+import { countOf } from "@vallo/i18n/core";
+
 export type SentDocument = { id: string; kind: string; media: "image" | "pdf" | "file" };
 
 export type ExpectedDocument = {
@@ -119,8 +121,7 @@ export function missingDocuments(rows: readonly ExpectedDocument[]): ExpectedDoc
 export function missingSummary(rows: readonly ExpectedDocument[]): string | null {
   const missing = missingDocuments(rows);
   if (missing.length === 0) return null;
-  const count = missing.length === 1 ? "1 document missing" : `${missing.length} documents missing`;
-  return `${count}: ${missing.map((row) => row.label).join(", ")}`;
+  return `${countOf(missing.length, "documents")} missing: ${missing.map((row) => row.label).join(", ")}`;
 }
 
 /**
@@ -133,7 +134,7 @@ export function missingDocumentsMessage(rows: readonly ExpectedDocument[]): stri
   if (missing.length === 0) return "";
   const lines = missing.map((row) => `- ${row.ask.charAt(0).toUpperCase()}${row.ask.slice(1)}.`);
   return [
-    `Thank you for applying. To finish checking your application we still need ${missing.length === 1 ? "one more document" : `${missing.length} more documents`}:`,
+    `Thank you for applying. To finish checking your application we still need ${countOf(missing.length, "documents")} from you:`,
     ...lines,
     "Please open your application, add what is missing and send it back to us. We review it as soon as it arrives.",
   ].join("\n");

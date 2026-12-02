@@ -11,6 +11,7 @@ import { EmptyState, Row, RowList, Section, Stack, TYPE } from "@/components/app
 import { ButtonLink } from "@/components/ui/Button";
 import { StatusPill, toneForStatus } from "@/components/ui/StatusPill";
 import { RespondToReview } from "@/components/agent/RespondToReview";
+import { kindsNamedIn } from "@/lib/agent/application-respond-model";
 import { StatusTrack, type TrackStep } from "@/components/app/status/StatusTrack";
 import { applicationTrack } from "@/components/app/status/tracks";
 import { withNext } from "@/lib/auth/next-link";
@@ -159,6 +160,9 @@ export default async function ProfileApplicationPage() {
   }));
 
   const reviewerNote = (application.reviewNotes ?? "").trim();
+  /* What the review asked for, listed first on the reply: what the review
+     screen counts as missing, then what the reviewer's note names. */
+  const asked = [...new Set([...application.missingDocuments, ...kindsNamedIn(reviewerNote)])];
 
   /* Approved in the staff console, announced by a notice that lands here:
      once per device, while the decision is news (docs/SUCCESS_MOMENTS.md). */
@@ -203,7 +207,7 @@ export default async function ProfileApplicationPage() {
         {/* SUP-05: the reviewer asked for something, so the answer is here,
             under their note, rather than in an email that pointed nowhere. */}
         {application.status === "MORE_INFO_REQUIRED" && (
-          <RespondToReview t={forRespond(t)} business={business} />
+          <RespondToReview t={forRespond(t)} business={business} supplyRole={application.supplyRole} asked={asked} />
         )}
 
         {approved && (

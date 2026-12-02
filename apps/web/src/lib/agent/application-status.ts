@@ -1,6 +1,7 @@
 import "server-only";
 
 import { resolveSession } from "../actions/session";
+import { expectedKinds } from "../admin/application-documents";
 import type { AgentApplicationStatus } from "./types";
 
 /**
@@ -34,6 +35,12 @@ export type ApplicationView = {
   type: "individual" | "business";
   /** Which registration form filed it (owner, agent, firm), or null for the older six step form. */
   supplyRole: string | null;
+  /**
+   * The documents the form asks for that are not on the application, as the
+   * review screen counts them (`expectedKinds` in
+   * `lib/admin/application-documents.ts`), so the reply offers those first.
+   */
+  missingDocuments: string[];
 };
 
 export type ApplicationStatusState =
@@ -51,7 +58,9 @@ export async function readMyApplication(): Promise<ApplicationStatusState> {
   try {
     const { data, error } = await session.supabase
       .from("agent_applications")
-      .select("reference, status, submitted_at, reviewed_at, review_notes, type, supply_role")
+      .select(
+        "reference, status, submitted_at, reviewed_at, review_notes, type, supply_role, ownership_document, association_proof, agent_documents ( kind )",
+      )
       .eq("user_id", session.user.id)
       .order("created_at", { ascending: false })
       .limit(1)
@@ -74,9 +83,27 @@ export async function readMyApplication(): Promise<ApplicationStatusState> {
         reviewNotes: data.review_notes,
         type: data.type,
         supplyRole: data.supply_role,
+        missingDocuments: missingKinds(data),
       },
     };
   } catch {
     return { state: "unconfigured" };
   }
+}
+
+/** What the form asks for and the application does not hold, by kind, in the form's order. */
+function missingKinds(row: {
+  type: string;
+  supply_role: string | null;
+  ownership_document: string | null;
+  association_proof: string | null;
+  agent_documents: { kind: string }[] | null;
+}): string[] {
+  const sent = new Set((row.agent_documents ?? []).map((doc) => doc.kind));
+  return expectedKinds({
+    supplyRole: row.supply_role,
+    type: row.type,
+    ownershipDocument: row.ownership_document,
+    associationProof: row.association_proof,
+  }).filter((kind) => !sent.has(kind));
 }

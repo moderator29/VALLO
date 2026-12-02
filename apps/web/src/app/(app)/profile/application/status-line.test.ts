@@ -52,6 +52,12 @@ describe("the application status page", () => {
   });
 
   it("lets a business answer with its registration papers", () => {
-    expect(page).toContain("<RespondToReview t={forRespond(t)} business={business} />");
+    expect(page).toContain("<RespondToReview t={forRespond(t)} business={business}");
+  });
+
+  /* 1 December 2026: the reply lists what the review asked for first. */
+  it("hands the reply what the review asked for: the missing documents, then what the note names", () => {
+    expect(page).toContain("supplyRole={application.supplyRole} asked={asked}");
+    expect(page).toMatch(/application\.missingDocuments, \.\.\.kindsNamedIn\(reviewerNote\)/);
   });
 });

@@ -204,9 +204,11 @@ export function businessMissingItems(row: BusinessReviewInput): MissingItem[] {
 export function businessMissingSummary(documents: readonly ExpectedDocument[], items: readonly MissingItem[]): string | null {
   const names = [...missingDocuments(documents).map((row) => row.label), ...items.map((item) => item.label)];
   if (names.length === 0) return null;
-  const count = names.length === 1 ? "1 thing missing" : `${names.length} things missing`;
-  return `${count}: ${names.join(", ")}`;
+  return `${countOf(names.length, "things")} missing: ${names.join(", ")}`;
 }
+
+/** The line that stands for what did not fit in the note. Counted through `countOf`, never inflected by hand. */
+const leftOut = (count: number) => `- Plus ${countOf(count, "things")} more that your application lists.`;
 
 /** The decision actions refuse a note over this (`business-actions.ts`). */
 export const BUSINESS_NOTE_MAX = 400;
@@ -228,10 +230,9 @@ export function businessMissingMessage(documents: readonly ExpectedDocument[], i
   const kept: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const rest = lines.length - i - 1;
-    const more = rest > 0 ? [`- And ${rest === 1 ? "one more thing" : `${rest} more things`} your application lists.`] : [];
+    const more = rest > 0 ? [leftOut(rest)] : [];
     if (!fits([...kept, lines[i]!, ...more])) {
-      const left = lines.length - i;
-      kept.push(`- And ${left === 1 ? "one more thing" : `${left} more things`} your application lists.`);
+      kept.push(leftOut(lines.length - i));
       break;
     }
     kept.push(lines[i]!);
