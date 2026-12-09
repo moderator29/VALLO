@@ -18,6 +18,13 @@
  *   older   the six step form, before `supply_role`: the ID and the selfie,
  *           and the business registration for a business.
  *
+ * AND A PROOF OF ADDRESS FROM ALL THREE (9 December 2026, the founder: the
+ * address and a document proving it are compulsory). The agent's and the
+ * owner's home, the firm's office (`addressPath`, filed as `address`). An
+ * application filed before that day never had the slot, so it now shows the
+ * proof of address as missing, and that is intended: the founder asks them
+ * for it through "Ask for more information", whose note names it.
+ *
  * Pure, so the rules are pinned by a test and the review screen only draws.
  * Anything that WAS sent and is not on the list is still shown, after it.
  */
@@ -60,7 +67,8 @@ const ASK: Record<string, string> = {
   ownership: "a photo or scan of the ownership document you told us you hold",
   association: "the signed letter from your principal confirming you work with them",
   business: "your CAC registration certificate",
-  address: "a proof of address dated in the last three months, in your name",
+  address:
+    "a proof of address dated in the last three months (a utility bill, bank statement or tenancy agreement) that clearly shows the address you gave us, with all four corners of the page in view",
 };
 
 export function documentLabel(kind: string): string {
@@ -75,11 +83,13 @@ export function expectedKinds(application: {
 }): string[] {
   switch (application.supplyRole) {
     case "agent":
-      return ["identity", "selfie"];
+      return ["identity", "selfie", "address"];
     case "owner":
-      return application.ownershipDocument && application.ownershipDocument !== "none" ? ["ownership"] : [];
+      return application.ownershipDocument && application.ownershipDocument !== "none"
+        ? ["address", "ownership"]
+        : ["address"];
     case "firm":
-      return application.associationProof === "letter" ? ["association"] : [];
+      return application.associationProof === "letter" ? ["address", "association"] : ["address"];
     default:
       return application.type === "business" ? ["identity", "selfie", "business"] : ["identity", "selfie"];
   }

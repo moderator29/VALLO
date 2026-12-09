@@ -6,14 +6,18 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useBack } from "@/lib/nav/use-back";
 import { formatMoney, intlTag, type Locale } from "@vallo/i18n/core";
-import type { RegisterCopy } from "./supply-copy";
+import type { AgentCopy, RegisterCopy } from "./supply-copy";
 import { TYPE } from "@/components/app/Screen";
 import { SelectField, TextField } from "@/components/ui/Field";
 import { UiIcon } from "@/design-system/icons/UiIcon";
+import { ChoicePicker } from "@/components/app/place/ChoicePicker";
+import type { StateOption } from "@/lib/places/reference";
 import {
+  ADDRESS_MAX,
   EXPERIENCE_BANDS,
   EXAMPLE_RENT_MINOR,
   REGISTER_STEPS,
+  addressReady,
   bpsAsFraction,
   earliestStep,
   stepFee,
@@ -29,6 +33,7 @@ import { UploadCard, newBatchId, type UploadState } from "./UploadCard";
 import { useSafeTransition } from "@/lib/ui/use-safe-transition";
 import { tapFailedOffline } from "@/lib/offline/tap-failed";
 import { FieldProblem } from "@/components/ui/FieldProblem";
+import { useLocalGovernments } from "./use-local-governments";
 
 /**
  * GOVERNING-04, THE AGENT FORM.
@@ -73,11 +78,18 @@ import { FieldProblem } from "@/components/ui/FieldProblem";
 export function AgentRegisterForm({
   t,
   locale,
+  states,
   startAt = 0,
 }: {
-  t: RegisterCopy;
+  t: AgentCopy;
   /** For the money and the percentage, both of which are formatted, not built. */
   locale: Locale;
+  /**
+   * The 37 states for the home address pickers on screen two, from the page,
+   * as the owner form takes them. The local governments arrive when a state
+   * is chosen.
+   */
+  states: StateOption[];
   /** The preview harness only. See the note on the owner form. */
   startAt?: number;
 }) {
@@ -98,6 +110,15 @@ export function AgentRegisterForm({
   const [nin, setNin] = useState("");
   const [idDoc, setIdDoc] = useState<UploadState | null>(null);
   const [selfie, setSelfie] = useState<UploadState | null>(null);
+  /* Where the agent lives and the paper that proves it, compulsory since
+     9 December 2026 (the founder: almost nobody gave an address). */
+  const [residentialAddress, setResidentialAddress] = useState("");
+  const [stateCode, setStateCode] = useState("");
+  const [lgaCode, setLgaCode] = useState("");
+  const [area, setArea] = useState("");
+  const [addressDoc, setAddressDoc] = useState<UploadState | null>(null);
+  const places = useLocalGovernments(states);
+  const stateName = places.stateName(stateCode);
   const [agencyFeeBps, setAgencyFeeBps] = useState<number | null>(null);
   const [legalFeeBps, setLegalFeeBps] = useState<number | null>(null);
   const [exampleRent, setExampleRent] = useState(String(EXAMPLE_RENT_MINOR / 100));
@@ -152,13 +173,27 @@ export function AgentRegisterForm({
        Continue stayed greyed out with nothing on the screen to fill. Each
        screen now waits only for the fields it draws. */
     if (step === 0) return fullName.trim().length < 2 || normalisePhone(phone) === null || experience === "";
-    if (step === 1) return !/^\d{11}$/.test(nin.trim());
+    if (step === 1) {
+      return (
+        !/^\d{11}$/.test(nin.trim()) ||
+        !addressReady(residentialAddress) ||
+        stateCode === "" ||
+        lgaCode === "" ||
+        !addressDoc
+      );
+    }
     /*
-     * SCREEN TWO IS NOT GATED ON THE UPLOADS, and that is deliberate rather
-     * than an oversight. An agent standing in a compound with no ID to hand
-     * must be able to finish and come back; the verification ladder is where a
-     * missing document costs something, and it says so there in full. What the
-     * screen does NOT do is pretend a slot is filled when it is not.
+     * SCREEN TWO IS NOT GATED ON THE ID PHOTO OR THE SELFIE, and that is
+     * deliberate rather than an oversight. An agent standing in a compound
+     * with no ID to hand must be able to finish and come back; the
+     * verification ladder is where a missing document costs something, and it
+     * says so there in full. What the screen does NOT do is pretend a slot is
+     * filled when it is not.
+     *
+     * THE HOME ADDRESS AND ITS PROOF ARE DIFFERENT (9 December 2026). The
+     * founder made both compulsory, the server refuses a filing without them,
+     * so the screen waits for them rather than letting the agent reach Finish
+     * and be sent back here.
      */
     /* The last screen waits for the two ticks (ruling 6). */
     if (step === 2) return !acceptTerms || !acceptPay;
@@ -182,6 +217,11 @@ export function AgentRegisterForm({
           experience,
           agencyFeeBps,
           legalFeeBps,
+          residentialAddress: residentialAddress.trim(),
+          stateCode,
+          lgaCode,
+          area: area.trim(),
+          addressPath: addressDoc?.path ?? "",
           idPath: idDoc?.path ?? "",
           selfiePath: selfie?.path ?? "",
           acceptTerms,
@@ -330,6 +370,81 @@ export function AgentRegisterForm({
               />
             </RegField>
           </RegFieldGroup>
+          {/* WHERE THE AGENT LIVES (9 December 2026): the street, then the
+              same state and local government pickers the owner form uses,
+              then the paper that proves it. */}
+          <RegFieldGroup>
+            <RegField>
+              <TextField
+                label={mine.identity.address}
+                placeholder={mine.identity.addressPlaceholder}
+                hint={mine.identity.addressHint}
+                value={residentialAddress}
+                onChange={(e) => setResidentialAddress(e.target.value)}
+                autoComplete="street-address"
+                maxLength={ADDRESS_MAX}
+                enterKeyHint="next"
+                required
+                {...(errors.residentialAddress ? { error: errors.residentialAddress } : {})}
+              />
+            </RegField>
+            <RegField>
+              <ChoicePicker
+                t={t}
+                name="stateCode"
+                label={t.pickers.stateLabel}
+                placeholder={t.pickers.statePlaceholder}
+                searchPlaceholder={t.pickers.stateSearch}
+                value={stateCode}
+                groups={places.stateGroups}
+                onChange={(code) => {
+                  setStateCode(code);
+                  setLgaCode("");
+                  places.changeState(code);
+                }}
+                {...(errors.stateCode ? { error: errors.stateCode } : {})}
+              />
+            </RegField>
+            <RegField>
+              <ChoicePicker
+                t={t}
+                name="lgaCode"
+                label={t.pickers.lgaLabel}
+                placeholder={stateCode ? t.pickers.lgaPlaceholder : t.pickers.lgaLocked}
+                searchPlaceholder={
+                  stateName ? t.pickers.searchIn.replace("{place}", stateName) : t.pickers.search
+                }
+                value={lgaCode}
+                groups={places.lgas}
+                loading={places.loading}
+                disabled={stateCode === ""}
+                disabledHint={t.pickers.lgaDisabledHint}
+                onChange={setLgaCode}
+                onOpen={() => void places.load(stateCode)}
+                {...(errors.lgaCode ? { error: errors.lgaCode } : {})}
+              />
+            </RegField>
+            <RegField optional={copy.optional}>
+              <TextField
+                label={mine.identity.area}
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                enterKeyHint="done"
+                {...(errors.area ? { error: errors.area } : {})}
+              />
+            </RegField>
+          </RegFieldGroup>
+          <UploadCard
+            t={t}
+            object="globe-pin"
+            title={copy.addressProofTitle}
+            body={copy.addressProofBody}
+            slot="address"
+            batchId={batchId}
+            value={addressDoc}
+            onChange={setAddressDoc}
+            {...(errors.addressPath ? { error: errors.addressPath } : {})}
+          />
         </div>
       ),
     },

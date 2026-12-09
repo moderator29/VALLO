@@ -174,11 +174,19 @@ export function RegistrationSection({
   application,
   copy,
   words,
+  place,
   ui,
 }: {
   application: ApplicationView;
   copy: AdminCopy["applications"];
   words: RegistrationWords;
+  /**
+   * The area, local government and state, named rather than coded. On an
+   * owner's row those are where the PROPERTY is, so they are drawn here as
+   * the property's and not under the owner's personal details (9 December
+   * 2026, when the owner form began asking for a home address as well).
+   */
+  place: string;
   ui: AdminUi;
 }) {
   const role = application.supplyRole;
@@ -199,7 +207,7 @@ export function RegistrationSection({
       {role === "owner" ? (
         <>
           <ui.DetailRow label={f.holds} value={holds} />
-          <ui.DetailRow label={f.area} value={application.area} />
+          <ui.DetailRow label={f.propertyLocation} value={place} />
         </>
       ) : null}
       {role === "agent" ? (

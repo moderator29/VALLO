@@ -53,3 +53,13 @@ export type OwnerCopy = RegisterCopy & {
 export function forOwner(t: Dictionary): OwnerCopy {
   return { ...forRegister(t), pickers: t.pickers };
 }
+
+/**
+ * The agent's registration: the same slices as the owner's, because since
+ * 9 December 2026 it asks where the agent lives with the same two pickers.
+ */
+export type AgentCopy = OwnerCopy;
+
+export function forAgent(t: Dictionary): AgentCopy {
+  return forOwner(t);
+}

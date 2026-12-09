@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LOCALES, getDictionary } from "@vallo/i18n";
 import { NO_DOCUMENT_ANSWER } from "./roles";
 import {
+  ADDRESS_PROOF_REQUIRED,
   ASSOCIATION_PROOFS,
   EXPERIENCE_BANDS,
   FEE_MAX_BPS,
@@ -75,6 +76,8 @@ describe("I have none of these", () => {
       fullName: "Oluwaseyi Omojuni",
       phone: "08031234567",
       nin: "12345678901",
+      residentialAddress: "14 Admiralty Way, Lekki",
+      addressPath: "uid/batch/address-1.pdf",
       stateCode: "LA",
       lgaCode: "LA-ETI",
       area: "Lekki Phase 1",
@@ -182,6 +185,10 @@ describe("the agent and firm schemas", () => {
       phone: "08031234567",
       nin: "12345678901",
       experience: "1_2",
+      residentialAddress: "3 Allen Avenue, Ikeja",
+      stateCode: "LA",
+      lgaCode: "LA-IKJ",
+      addressPath: "uid/batch/address-1.jpg",
       agencyFeeBps: null,
       legalFeeBps: null,
       acceptTerms: true,
@@ -213,6 +220,7 @@ describe("the agent and firm schemas", () => {
       businessName: "Acme Properties Ltd",
       rcNumber: "RC 1234567",
       officeAddress: "1 Admiralty Way, Lekki",
+      addressPath: "uid/batch/address-1.pdf",
       lasreraNumber: "",
       associationProof: "principal",
       principalEmail: "principal@acmeproperties.test",
@@ -230,6 +238,7 @@ describe("the agent and firm schemas", () => {
       businessName: "Acme Properties Ltd",
       rcNumber: "RC 1234567",
       officeAddress: "1 Admiralty Way, Lekki",
+      addressPath: "uid/batch/address-1.pdf",
       team: [],
       acceptTerms: true,
       acceptPayOnVallo: true,
@@ -334,7 +343,7 @@ describe("what the forms may not say", () => {
   it("has no em dash anywhere in it, in any locale", () => {
     for (const locale of LOCALES) {
       const text = everyString(getDictionary(locale).supply.register).join(" \n ");
-      expect(text).not.toContain("—");
+      expect(text).not.toContain("\u2014");
     }
   });
 });
@@ -344,6 +353,8 @@ describe("the NIN is compulsory (30 October 2026)", () => {
     role: "owner" as const,
     fullName: "Ada Obi",
     phone: "08031234567",
+    residentialAddress: "14 Admiralty Way, Lekki",
+    addressPath: "uid/batch/address-1.pdf",
     stateCode: "LA",
     lgaCode: "LA-ETI",
     ownershipDocument: "none" as const,
@@ -357,5 +368,105 @@ describe("the NIN is compulsory (30 October 2026)", () => {
       if (!result.success) expect(JSON.stringify(result.error.issues)).not.toContain("123\"");
     }
     expect(ownerRegistrationSchema.safeParse({ ...owner, nin: "12345678901" }).success).toBe(true);
+  });
+});
+
+/**
+ * THE ADDRESS AND ITS PROOF ARE COMPULSORY ON ALL THREE FORMS (9 December
+ * 2026, the founder: "all of them don't put address and location").
+ */
+describe("the address and its proof are compulsory (9 December 2026)", () => {
+  const owner = {
+    role: "owner" as const,
+    fullName: "Ada Obi",
+    phone: "08031234567",
+    nin: "12345678901",
+    residentialAddress: "14 Admiralty Way, Lekki",
+    addressPath: "uid/batch/address-1.pdf",
+    stateCode: "LA",
+    lgaCode: "LA-ETI",
+    ownershipDocument: "none" as const,
+    acceptTerms: true as const,
+    acceptPayOnVallo: true as const,
+  };
+  const agent = {
+    role: "agent" as const,
+    fullName: "Adebayo Tunde",
+    phone: "08031234567",
+    nin: "12345678901",
+    experience: "1_2" as const,
+    residentialAddress: "3 Allen Avenue, Ikeja",
+    stateCode: "LA",
+    lgaCode: "LA-IKJ",
+    area: "",
+    addressPath: "uid/batch/address-1.jpg",
+    agencyFeeBps: null,
+    legalFeeBps: null,
+    acceptTerms: true as const,
+    acceptPayOnVallo: true as const,
+  };
+  const firm = {
+    role: "firm" as const,
+    fullName: "Tunde Adebayo",
+    businessName: "Acme Properties Ltd",
+    rcNumber: "RC 1234567",
+    officeAddress: "1 Admiralty Way, Lekki",
+    addressPath: "uid/batch/address-1.pdf",
+    associationProof: "principal" as const,
+    principalEmail: "principal@acmeproperties.test",
+    team: [],
+    acceptTerms: true as const,
+    acceptPayOnVallo: true as const,
+  };
+  const issuesOf = (result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
+    Object.fromEntries((result.error?.issues ?? []).map((issue) => [issue.path.join("."), issue.message]));
+
+  it("accepts each form with an address and its proof", () => {
+    expect(ownerRegistrationSchema.safeParse(owner).success).toBe(true);
+    expect(agentRegistrationSchema.safeParse(agent).success).toBe(true);
+    expect(firmRegistrationRefined.safeParse(firm).success).toBe(true);
+  });
+
+  it("refuses an owner or an agent with no home address, or one too short to find", () => {
+    for (const residentialAddress of [undefined, "", "   ", "Lekki"]) {
+      expect(issuesOf(ownerRegistrationSchema.safeParse({ ...owner, residentialAddress }))).toHaveProperty("residentialAddress");
+      expect(issuesOf(agentRegistrationSchema.safeParse({ ...agent, residentialAddress }))).toHaveProperty("residentialAddress");
+    }
+    expect(issuesOf(ownerRegistrationSchema.safeParse({ ...owner, residentialAddress: "x".repeat(241) }))).toHaveProperty(
+      "residentialAddress",
+    );
+  });
+
+  it("refuses a firm whose office address is too short to find", () => {
+    expect(issuesOf(firmRegistrationRefined.safeParse({ ...firm, officeAddress: "Lekki" }))).toHaveProperty("officeAddress");
+  });
+
+  it("refuses an agent with no state or local government", () => {
+    expect(issuesOf(agentRegistrationSchema.safeParse({ ...agent, stateCode: "" }))).toHaveProperty("stateCode");
+    expect(issuesOf(agentRegistrationSchema.safeParse({ ...agent, lgaCode: "" }))).toHaveProperty("lgaCode");
+  });
+
+  it("refuses every form without the proof, and says what to upload", () => {
+    for (const addressPath of [undefined, "", "  "]) {
+      const results = [
+        ownerRegistrationSchema.safeParse({ ...owner, addressPath }),
+        agentRegistrationSchema.safeParse({ ...agent, addressPath }),
+        firmRegistrationRefined.safeParse({ ...firm, addressPath }),
+      ];
+      for (const result of results) {
+        expect(result.success).toBe(false);
+        expect(issuesOf(result).addressPath).toBe(ADDRESS_PROOF_REQUIRED);
+      }
+    }
+    expect(ADDRESS_PROOF_REQUIRED).toMatch(/utility bill, bank statement or tenancy agreement/);
+    expect(ADDRESS_PROOF_REQUIRED).toMatch(/last 3 months/);
+  });
+
+  it("walks a refusal back to the screen that draws the field, per form", () => {
+    expect(earliestStep({ residentialAddress: "x" }, "agent")).toBe(1);
+    expect(earliestStep({ addressPath: "x" }, "agent")).toBe(1);
+    expect(earliestStep({ residentialAddress: "x" }, "owner")).toBe(0);
+    expect(earliestStep({ addressPath: "x" }, "owner")).toBe(0);
+    expect(earliestStep({ addressPath: "x" }, "firm")).toBe(0);
   });
 });

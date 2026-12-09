@@ -78,6 +78,8 @@ const OWNER = {
   fullName: "Ada Obi",
   phone: "0803 123 4567",
   nin: "12345678901",
+  residentialAddress: "14 Admiralty Way, Lekki",
+  addressPath: `${USER}/batch/address-1.pdf`,
   stateCode: "LA",
   lgaCode: "la_ikeja",
   area: "",
@@ -92,6 +94,11 @@ const AGENT = {
   phone: "0803 123 4567",
   nin: "12345678901",
   experience: "3_5",
+  residentialAddress: "3 Allen Avenue, Ikeja",
+  stateCode: "LA",
+  lgaCode: "la_ikeja",
+  area: "Allen",
+  addressPath: `${USER}/batch/address-2.jpg`,
   agencyFeeBps: 1000,
   legalFeeBps: null,
   idPath: `${USER}/batch/identity-1.jpg`,
@@ -115,6 +122,88 @@ describe("submitSupplyRegistration", () => {
     const insert = writes().find((c) => c.table === "agent_applications");
     expect(insert?.payload).toMatchObject({ supply_role: "owner", ownership_document: "none", status: "SUBMITTED" });
     expect(seam.notified).toHaveLength(1);
+  });
+
+  /* 9 December 2026: the owner's own home is stored, separately from the
+     property's state, local government and area. */
+  it("stores an owner's home address and files the proof of it as `address`", async () => {
+    const result = await submitSupplyRegistration(OWNER);
+    expect(result.ok).toBe(true);
+    const insert = writes().find((c) => c.table === "agent_applications");
+    expect(insert?.payload).toMatchObject({
+      residential_address: "14 Admiralty Way, Lekki",
+      state_code: "LA",
+      city: "la_ikeja",
+    });
+    const documents = writes().find((c) => c.table === "agent_documents");
+    expect(documents?.payload).toEqual([
+      { application_id: "app-1", uploader_id: USER, kind: "address", storage_path: `${USER}/batch/address-1.pdf` },
+    ]);
+  });
+
+  it("stores where an agent lives: the street, the state, the local government and the area", async () => {
+    const result = await submitSupplyRegistration(AGENT);
+    expect(result.ok).toBe(true);
+    const insert = writes().find((c) => c.table === "agent_applications");
+    expect(insert?.payload).toMatchObject({
+      supply_role: "agent",
+      residential_address: "3 Allen Avenue, Ikeja",
+      state_code: "LA",
+      city: "la_ikeja",
+      area: "Allen",
+    });
+  });
+
+  it("refuses any of the three forms without a proof of address, and writes nothing", async () => {
+    const FIRM = {
+      role: "firm",
+      fullName: "Tunde Adebayo",
+      businessName: "Acme Properties Ltd",
+      rcNumber: "RC 1234567",
+      officeAddress: "1 Admiralty Way, Lekki",
+      associationProof: "principal",
+      principalEmail: "principal@acmeproperties.test",
+      team: [],
+      acceptTerms: true,
+      acceptPayOnVallo: true,
+    };
+    for (const form of [OWNER, AGENT, FIRM]) {
+      seam.calls = [];
+      const result = await submitSupplyRegistration({ ...form, addressPath: "" });
+      expect(result.ok).toBe(false);
+      expect(result.ok ? null : result.fieldErrors?.addressPath).toMatch(/utility bill, bank statement or tenancy agreement/);
+      expect(writes()).toEqual([]);
+    }
+  });
+
+  it("files a firm's proof of its office address as `address`, beside its office address", async () => {
+    const result = await submitSupplyRegistration({
+      role: "firm",
+      fullName: "Tunde Adebayo",
+      businessName: "Acme Properties Ltd",
+      rcNumber: "RC 1234567",
+      officeAddress: "1 Admiralty Way, Lekki",
+      addressPath: `${USER}/batch/address-3.pdf`,
+      associationProof: "principal",
+      principalEmail: "principal@acmeproperties.test",
+      team: [],
+      acceptTerms: true,
+      acceptPayOnVallo: true,
+    });
+    expect(result.ok).toBe(true);
+    const insert = writes().find((c) => c.table === "agent_applications");
+    expect(insert?.payload).toMatchObject({ business_address: "1 Admiralty Way, Lekki" });
+    const documents = writes().find((c) => c.table === "agent_documents");
+    expect(documents?.payload).toEqual([
+      { application_id: "app-1", uploader_id: USER, kind: "address", storage_path: `${USER}/batch/address-3.pdf` },
+    ]);
+  });
+
+  it("refuses a proof of address that is not in the caller's own folder", async () => {
+    const result = await submitSupplyRegistration({ ...OWNER, addressPath: "someone-else/batch/address-1.pdf" });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? null : result.fieldErrors?.addressPath).toBe("Please choose the file again.");
+    expect(writes()).toEqual([]);
   });
 
   it("refuses a second filing while an application is still open, and writes nothing", async () => {
@@ -143,6 +232,7 @@ describe("submitSupplyRegistration", () => {
     const documents = writes().find((c) => c.table === "agent_documents");
     expect(documents?.payload).toEqual([
       { application_id: "app-1", uploader_id: USER, kind: "ownership", storage_path: `${USER}/batch/ownership-1.pdf` },
+      { application_id: "app-1", uploader_id: USER, kind: "address", storage_path: `${USER}/batch/address-1.pdf` },
     ]);
   });
 
@@ -152,6 +242,7 @@ describe("submitSupplyRegistration", () => {
     const documents = writes().find((c) => c.table === "agent_documents");
     expect(documents?.payload).toEqual([
       { application_id: "app-1", uploader_id: USER, kind: "identity", storage_path: `${USER}/batch/identity-1.jpg` },
+      { application_id: "app-1", uploader_id: USER, kind: "address", storage_path: `${USER}/batch/address-2.jpg` },
     ]);
   });
 

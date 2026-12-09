@@ -2,19 +2,20 @@
 
 import { PhoneField } from "@/components/app/PhoneField";
 import { normalisePhone } from "@/lib/phone";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useBack } from "@/lib/nav/use-back";
 import type { OwnerCopy } from "./supply-copy";
 import { TYPE } from "@/components/app/Screen";
 import { TextField } from "@/components/ui/Field";
 import { UiIcon } from "@/design-system/icons/UiIcon";
-import { ChoicePicker, type ChoiceGroup } from "@/components/app/place/ChoicePicker";
-import { fetchLocalGovernments } from "@/lib/places/actions";
+import { ChoicePicker } from "@/components/app/place/ChoicePicker";
 import type { StateOption } from "@/lib/places/reference";
 import {
+  ADDRESS_MAX,
   OWNERSHIP_ANSWERS,
   REGISTER_STEPS,
+  addressReady,
   earliestStep,
   type OwnershipAnswer,
 } from "@/lib/supply/registration-model";
@@ -26,6 +27,7 @@ import { WorkspaceAcceptance } from "@/components/legal/WorkspaceAcceptance";
 import { UploadCard, newBatchId, type UploadState } from "./UploadCard";
 import { useSafeTransition } from "@/lib/ui/use-safe-transition";
 import { tapFailedOffline } from "@/lib/offline/tap-failed";
+import { useLocalGovernments } from "./use-local-governments";
 
 /**
  * GOVERNING-03, THE OWNER FORM, AND IT IS THE ONE THAT MATTERS.
@@ -106,6 +108,11 @@ export function OwnerRegisterForm({
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [nin, setNin] = useState("");
+  /* Their own home and the paper that proves it, both compulsory since
+     9 December 2026. The state, local government and area on screen two are
+     the property's, not these. */
+  const [residentialAddress, setResidentialAddress] = useState("");
+  const [addressDoc, setAddressDoc] = useState<UploadState | null>(null);
   const [stateCode, setStateCode] = useState("");
   const [lgaCode, setLgaCode] = useState("");
   const [area, setArea] = useState("");
@@ -115,9 +122,7 @@ export function OwnerRegisterForm({
   const [batchId] = useState(newBatchId);
   const [proof, setProof] = useState<UploadState | null>(null);
 
-  const [lgas, setLgas] = useState<ChoiceGroup[]>([]);
-  const [lgaLoading, setLgaLoading] = useState(false);
-  const loadedState = useRef("");
+  const places = useLocalGovernments(states);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [screenError, setScreenError] = useState<string | null>(null);
@@ -131,45 +136,7 @@ export function OwnerRegisterForm({
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptPay, setAcceptPay] = useState(false);
 
-  const loadLgas = useCallback(async (code: string) => {
-    if (code === "" || loadedState.current === code) return;
-    loadedState.current = code;
-    setLgaLoading(true);
-    try {
-      const result = await fetchLocalGovernments(code);
-      setLgas(
-        result.ok && result.data.length > 0
-          ? [
-              {
-                category: "",
-                options: result.data.map((r) => ({
-                  code: r.code,
-                  name: r.name,
-                })),
-              },
-            ]
-          : []
-      );
-    } catch {
-      /* The picker's own empty state explains that the list would not load. */
-      setLgas([]);
-      loadedState.current = "";
-    } finally {
-      setLgaLoading(false);
-    }
-  }, []);
-
-  const stateGroups: ChoiceGroup[] = useMemo(
-    () => [
-      {
-        category: "",
-        options: states.map((s) => ({ code: s.code, name: s.name })),
-      },
-    ],
-    [states]
-  );
-
-  const stateName = states.find((s) => s.code === stateCode)?.name ?? "";
+  const stateName = places.stateName(stateCode);
 
   function back() {
     setScreenError(null);
@@ -190,10 +157,19 @@ export function OwnerRegisterForm({
    * The server validates everything again and is the authority; this exists so
    * that pressing Continue with an empty name does not make somebody walk
    * three more screens before being told. The NIN is required, so the first
-   * screen holds Continue until it is eleven digits.
+   * screen holds Continue until it is eleven digits. So are the home address
+   * and its proof (9 December 2026), which the first screen also draws.
    */
   function blocked(): boolean {
-    if (step === 0) return fullName.trim().length < 2 || normalisePhone(phone) === null || !/^\d{11}$/.test(nin.trim());
+    if (step === 0) {
+      return (
+        fullName.trim().length < 2 ||
+        normalisePhone(phone) === null ||
+        !/^\d{11}$/.test(nin.trim()) ||
+        !addressReady(residentialAddress) ||
+        !addressDoc
+      );
+    }
     if (step === 1) return stateCode === "" || lgaCode === "";
     if (step === 2) return held === null || !acceptTerms || !acceptPay;
     return false;
@@ -213,6 +189,8 @@ export function OwnerRegisterForm({
           fullName: fullName.trim(),
           phone: phone.trim(),
           nin: nin.trim(),
+          residentialAddress: residentialAddress.trim(),
+          addressPath: addressDoc?.path ?? "",
           stateCode,
           lgaCode,
           area: area.trim(),
@@ -299,7 +277,34 @@ export function OwnerRegisterForm({
                 {...(errors.nin ? { error: errors.nin } : {})}
               />
             </RegField>
+            <RegField>
+              <TextField
+                label={own.you.address}
+                placeholder={own.you.addressPlaceholder}
+                hint={own.you.addressHint}
+                value={residentialAddress}
+                onChange={(e) => setResidentialAddress(e.target.value)}
+                autoComplete="street-address"
+                maxLength={ADDRESS_MAX}
+                enterKeyHint="done"
+                required
+                {...(errors.residentialAddress ? { error: errors.residentialAddress } : {})}
+              />
+            </RegField>
           </RegFieldGroup>
+          {/* The proof of that address, compulsory (9 December 2026). A
+              reviewer opens it through the audited document route. */}
+          <UploadCard
+            t={t}
+            object="globe-pin"
+            title={copy.addressProofTitle}
+            body={copy.addressProofBody}
+            slot="address"
+            batchId={batchId}
+            value={addressDoc}
+            onChange={setAddressDoc}
+            {...(errors.addressPath ? { error: errors.addressPath } : {})}
+          />
           <CalmPanel icon="shield-stop" body={own.you.assurance} />
         </div>
       ),
@@ -319,13 +324,11 @@ export function OwnerRegisterForm({
                 placeholder={t.pickers.statePlaceholder}
                 searchPlaceholder={t.pickers.stateSearch}
                 value={stateCode}
-                groups={stateGroups}
+                groups={places.stateGroups}
                 onChange={(code) => {
-                  setLgas([]);
-                  loadedState.current = "";
                   setStateCode(code);
                   setLgaCode("");
-                  if (code) void loadLgas(code);
+                  places.changeState(code);
                 }}
                 {...(errors.stateCode ? { error: errors.stateCode } : {})}
               />
@@ -340,12 +343,12 @@ export function OwnerRegisterForm({
                   stateName ? t.pickers.searchIn.replace("{place}", stateName) : t.pickers.search
                 }
                 value={lgaCode}
-                groups={lgas}
-                loading={lgaLoading}
+                groups={places.lgas}
+                loading={places.loading}
                 disabled={stateCode === ""}
                 disabledHint={t.pickers.lgaDisabledHint}
                 onChange={setLgaCode}
-                onOpen={() => void loadLgas(stateCode)}
+                onOpen={() => void places.load(stateCode)}
                 {...(errors.lgaCode ? { error: errors.lgaCode } : {})}
               />
             </RegField>

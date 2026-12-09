@@ -13,6 +13,9 @@ import { z } from "zod";
 import { normalisePhone } from "@/lib/phone";
 import { ACCEPT_PAY_REQUIRED, ACCEPT_TERMS_REQUIRED } from "@/lib/legal/workspace-acceptance";
 import {
+  ADDRESS_MAX,
+  ADDRESS_MIN,
+  ADDRESS_PROOF_REQUIRED,
   ASSOCIATION_PROOFS,
   EXPERIENCE_BANDS,
   FEE_MAX_BPS,
@@ -57,6 +60,26 @@ const acceptance = {
   acceptPayOnVallo: z.literal(true, { message: ACCEPT_PAY_REQUIRED }),
 };
 
+/*
+ * WHERE THEY LIVE, AND THE PAPER THAT PROVES IT (9 December 2026). Compulsory
+ * for all three forms: the founder found that almost nobody gave an address,
+ * so staff could not check where an applicant lives or works. The refusal
+ * says what to type, and the proof's refusal says what to upload.
+ */
+const HOME_ADDRESS_REQUIRED = "Give your home address: house number, street and town.";
+
+const homeAddress = z
+  .string({ message: HOME_ADDRESS_REQUIRED })
+  .trim()
+  .min(ADDRESS_MIN, HOME_ADDRESS_REQUIRED)
+  .max(ADDRESS_MAX, "That is longer than an address we can file. Shorten it a little.");
+
+const addressPath = z
+  .string({ message: ADDRESS_PROOF_REQUIRED })
+  .trim()
+  .min(1, ADDRESS_PROOF_REQUIRED)
+  .max(400, ADDRESS_PROOF_REQUIRED);
+
 const feeBps = z
   .number()
   .int("A fee is a whole number of basis points.")
@@ -69,6 +92,10 @@ export const ownerRegistrationSchema = z.object({
   fullName,
   phone,
   nin,
+  /* The owner's OWN home, not the property: the state, local government and
+     area below are where the property is. */
+  residentialAddress: homeAddress,
+  addressPath,
   stateCode: trimmed.min(1, "Choose the state the property is in."),
   lgaCode: trimmed.min(1, "Choose the local government it sits in."),
   area: trimmed.max(120, "That is longer than a neighbourhood name.").optional().or(z.literal("")),
@@ -88,6 +115,15 @@ export const agentRegistrationSchema = z.object({
   phone,
   nin,
   experience: z.enum(EXPERIENCE_BANDS, { message: "Choose how long you have been doing this." }),
+  /* Where the agent lives: the street, then the state and local government
+     from the same two pickers the owner form uses, and the area if they
+     give one. Stored as the owner form stores a place (`state_code`, the
+     local government's code in `city`, `area`). */
+  residentialAddress: homeAddress,
+  stateCode: trimmed.min(1, "Choose the state you live in."),
+  lgaCode: trimmed.min(1, "Choose the local government you live in."),
+  area: trimmed.max(120, "That is longer than a neighbourhood name.").optional().or(z.literal("")),
+  addressPath,
   agencyFeeBps: feeBps,
   legalFeeBps: feeBps,
   /** Storage paths, already uploaded by the browser into the private bucket. */
@@ -105,7 +141,11 @@ export const firmRegistrationSchema = z.object({
   rcNumber: trimmed
     .min(2, "Give the RC or BN number on your certificate.")
     .max(40, "An RC number is shorter than that."),
-  officeAddress: trimmed.min(4, "Where does the firm work from?").max(240),
+  officeAddress: trimmed
+    .min(ADDRESS_MIN, "Give the office address: number, street and town.")
+    .max(ADDRESS_MAX, "That is longer than an address we can file. Shorten it a little."),
+  /* The proof of the office address (9 December 2026). */
+  addressPath,
   /*
    * A FIELD, AND ONLY A FIELD. Optional here, optional in the database, and
    * the copy states no requirement and no penalty, because what the law asks,

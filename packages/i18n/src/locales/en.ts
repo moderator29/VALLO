@@ -3930,6 +3930,9 @@ export const en = {
         registeredAs: "Registered as",
         holds: "Holds on the property",
         area: "Area",
+        /* An owner's state and local government are the property's, not
+           their home (9 December 2026). */
+        propertyLocation: "Where the property is",
         experience: "Time as an agent",
         agencyFee: "Agency fee",
         legalFee: "Legal fee",
@@ -6009,6 +6012,10 @@ export const en = {
       photoLimit: "A photo, up to {size}.",
       fileFailed: "That upload did not go through. Please try again.",
       signInFirst: "Please sign in before uploading, so the file is filed to your account.",
+      /* The proof of address all three forms ask for (9 December 2026). */
+      addressProofTitle: "Proof of address",
+      addressProofBody:
+        "A utility bill, bank statement or tenancy agreement dated in the last 3 months. The address must be clearly visible, with all four corners of the page in view.",
       owner: {
         title: "Register as an owner",
         you: {
@@ -6018,6 +6025,10 @@ export const en = {
           phone: "Phone number",
           nin: "National identity number (NIN)",
           ninHint: "Eleven digits.",
+          /* Their own home, separate from the property on the next screen. */
+          address: "Your home address",
+          addressPlaceholder: "House number, street and town",
+          addressHint: "Where you live, not the property you are listing. It must match your proof of address.",
           assurance: "A person at Vallo reads your application, and every listing, before anything is published.",
         },
         where: {
@@ -6079,7 +6090,7 @@ export const en = {
         },
         identity: {
           title: "Prove who you are",
-          sub: "Send a photo of your ID and one of your face, then add your National Identity Number.",
+          sub: "Send a photo of your ID and one of your face, add your National Identity Number, and tell us where you live.",
           idTitle: "A photo of your ID",
           idBody: "National ID, driver's licence or international passport.",
           selfieTitle: "A photo of your face",
@@ -6087,6 +6098,11 @@ export const en = {
           nin: "National identity number (NIN)",
           ninPlaceholder: "e.g. 12345678901",
           ninHint: "Eleven digits.",
+          /* Where the agent lives (9 December 2026). */
+          address: "Home address",
+          addressPlaceholder: "House number and street",
+          addressHint: "Where you live now. It must match your proof of address.",
+          area: "Area or neighbourhood",
         },
         fees: {
           title: "Your fees, in the open",
@@ -6141,6 +6157,10 @@ export const en = {
           lasreraHint:
             "Give it if you have one. A renter looking for a firm that holds one will be able to find you by it.",
           yourName: "Your own full name",
+          /* The proof of the office address (9 December 2026). */
+          officeProofTitle: "Proof of the office address",
+          officeProofBody:
+            "A utility bill, bank statement or tenancy agreement for the office, dated in the last 3 months. The address must be clearly visible, with all four corners of the page in view.",
         },
         association: {
           title: "Prove you work here",

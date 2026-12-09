@@ -5,7 +5,8 @@ import { BackButton } from "@/components/site/BackButton";
 import { BannerOnArrival } from "@/components/ui/BannerOnArrival";
 import { ReviewCallAction } from "@/components/calls/admin/ReviewCallAction";
 import { getLocale } from "@/lib/locale";
-import { getAgentApplication } from "@/lib/admin/queries";
+import { getAgentApplication, type ApplicationView } from "@/lib/admin/queries";
+import { listStates, readLocalGovernment } from "@/lib/places/queries";
 import { getVerificationLadders } from "@/lib/admin/verification-queries";
 import {
   documentChecklist,
@@ -57,9 +58,27 @@ const CHECKS: readonly string[] = [
   "The selfie is a live photo of a real face and it is the same person as the photo on the ID.",
   "The name on the ID is the name on the application. A different order or a missing middle name is fine; a different person is not.",
   "The NIN is eleven digits. If you cannot match it to the ID, ask for more information rather than guess.",
+  "The proof of address is a utility bill, bank statement or tenancy agreement dated in the last 3 months, with all four corners in view, and it shows the address they gave us (for a firm, the office address).",
   "The phone and email look like theirs, and what they declared (experience, fees, agency) is believable for where they work.",
   "If anything is missing or unclear, ask for more information. Reject only with a reason they can read.",
 ];
+
+/**
+ * THE AREA, LOCAL GOVERNMENT AND STATE IN WORDS (9 December 2026).
+ *
+ * The registration forms store the local government's CODE in `city` and the
+ * state's code in `state_code`, so the desk printed "la_ikeja, LA". Both are
+ * named from the reference tables here; a value that is not a code (the older
+ * six step form typed its city freehand) is shown as it was given.
+ */
+async function placeLine(application: ApplicationView): Promise<string> {
+  const [states, lga] = await Promise.all([
+    application.stateCode ? listStates() : Promise.resolve([]),
+    application.city ? readLocalGovernment(application.city) : Promise.resolve(null),
+  ]);
+  const state = states.find((row) => row.code === application.stateCode)?.name ?? application.stateCode;
+  return [application.area, lga?.name ?? application.city, state].filter(Boolean).join(", ");
+}
 
 export default async function ApplicationReviewPage({
   params,
@@ -105,7 +124,10 @@ export default async function ApplicationReviewPage({
   const checklist = documentChecklist(application);
   const missing = missingDocuments(checklist);
   const summary = missingSummary(checklist);
-  const ladders = application.status === "APPROVED" ? await getVerificationLadders([application.id]) : null;
+  const [ladders, place] = await Promise.all([
+    application.status === "APPROVED" ? getVerificationLadders([application.id]) : Promise.resolve(null),
+    placeLine(application),
+  ]);
   const ladder = ladders?.state === "ok" ? (ladders.data.get(application.id) ?? null) : null;
   const claim = typeof raw.claim === "string" ? raw.claim : null;
   const role = application.supplyRole
@@ -153,8 +175,12 @@ export default async function ApplicationReviewPage({
           <ui.DetailRow label={f.fullName} value={application.fullName} />
           <ui.DetailRow label={f.phone} value={application.phone} />
           <ui.DetailRow label={f.email} value={application.email} />
+          {/* Their own home (an agent's or an owner's) since 9 December 2026;
+              a firm's office is under what they declared. An owner's state
+              and local government are the property's, so they are drawn
+              there and not here. */}
           <ui.DetailRow label={f.address} value={application.address} />
-          <ui.DetailRow label={f.location} value={[application.city, application.stateCode].filter(Boolean).join(", ")} />
+          {application.supplyRole === "owner" ? null : <ui.DetailRow label={f.location} value={place} />}
         </ui.DetailSection>
         <p className="mt-sm text-[length:var(--nf-text-caption)] text-[var(--nf-content-secondary)]">
           Their documents also wait on the verification desk, where each one is approved on its own.{" "}
@@ -165,7 +191,7 @@ export default async function ApplicationReviewPage({
       </Panel>
 
       <Panel title="3. Check what they declared" className="mt-sm">
-        <RegistrationSection application={application} copy={copy} words={registrationWords(t, locale)} ui={ui} />
+        <RegistrationSection application={application} copy={copy} words={registrationWords(t, locale)} place={place} ui={ui} />
         <ui.DetailSection title={copy.sections.business}>
           {application.type === "business" ? (
             <>

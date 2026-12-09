@@ -52,6 +52,9 @@ describe("the server refuses without them, not only the form", () => {
     fullName: "Test Owner",
     phone: "08031234567",
     nin: "12345678901",
+    /* The home address and its proof, compulsory since 9 December 2026. */
+    residentialAddress: "14 Admiralty Way, Lekki",
+    addressPath: "uid/batch/address-1.pdf",
     stateCode: "LA",
     lgaCode: "LA-ETI",
     area: "",

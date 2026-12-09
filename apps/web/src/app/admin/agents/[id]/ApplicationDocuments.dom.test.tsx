@@ -19,12 +19,18 @@ beforeAll(warmBrowser);
 afterAll(closeBrowser);
 
 const SELFIE = "00000000-0000-4000-8000-000000000002";
+const ADDRESS = "00000000-0000-4000-8000-000000000003";
+/* The proof of address is sent here (required since 9 December 2026), so the
+   ID photo is the one thing missing, as it was on VL-AGT-14229. */
 const application = {
   supplyRole: "agent",
   type: "individual",
   ownershipDocument: null,
   associationProof: null,
-  documents: [{ id: SELFIE, kind: "selfie", media: "image" as const }],
+  documents: [
+    { id: SELFIE, kind: "selfie", media: "image" as const },
+    { id: ADDRESS, kind: "address", media: "pdf" as const },
+  ],
 };
 
 describe("what was sent and what was not", () => {
@@ -46,6 +52,14 @@ describe("what was sent and what was not", () => {
     const html = renderToStaticMarkup(<MissingBanner summary={missingSummary(rows)} decidable anyExpected />);
     expect(html).toContain("1 document missing: ID photo.");
     expect(html).toContain("Ask for more information");
+  });
+
+  it("names a missing proof of address on an application filed before it was asked for", () => {
+    const older = documentChecklist({ ...application, documents: [{ id: SELFIE, kind: "selfie", media: "image" as const }] });
+    const html = renderToStaticMarkup(<MissingBanner summary={missingSummary(older)} decidable anyExpected />);
+    expect(html).toContain("2 documents missing: ID photo, Proof of address.");
+    const list = renderToStaticMarkup(<DocumentChecklist rows={older} openWord="Open" noneWord="None" />);
+    expect(list).toContain('data-testid="document-address"');
   });
 });
 

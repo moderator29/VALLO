@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/Button";
 import { BrandIcon } from "@/design-system/icons/BrandIcon";
 import { UiIcon } from "@/design-system/icons/UiIcon";
 import {
+  ADDRESS_MAX,
   ASSOCIATION_PROOFS,
   MAX_DECLARED_TEAM,
+  addressReady,
   associationReady,
   REGISTER_STEPS,
   earliestStep,
@@ -92,6 +94,8 @@ export function FirmRegisterForm({
   const [businessName, setBusinessName] = useState("");
   const [rcNumber, setRcNumber] = useState("");
   const [officeAddress, setOfficeAddress] = useState("");
+  /* The proof of the office address, compulsory since 9 December 2026. */
+  const [officeProof, setOfficeProof] = useState<UploadState | null>(null);
   const [lasreraNumber, setLasreraNumber] = useState("");
   const [proof, setProof] = useState<AssociationProof | null>(null);
   const [principalEmail, setPrincipalEmail] = useState("");
@@ -130,7 +134,8 @@ export function FirmRegisterForm({
         fullName.trim().length < 2 ||
         businessName.trim().length < 2 ||
         rcNumber.trim().length < 2 ||
-        officeAddress.trim().length < 4
+        !addressReady(officeAddress) ||
+        !officeProof
       );
     }
     /* 22 November 2026: this waited only for a route to be chosen, so a firm
@@ -169,6 +174,7 @@ export function FirmRegisterForm({
           businessName: businessName.trim(),
           rcNumber: rcNumber.trim(),
           officeAddress: officeAddress.trim(),
+          addressPath: officeProof?.path ?? "",
           lasreraNumber: lasreraNumber.trim(),
           associationProof: proof,
           principalEmail: principalEmail.trim(),
@@ -251,6 +257,8 @@ export function FirmRegisterForm({
                 placeholder={mine.details.officePlaceholder}
                 value={officeAddress}
                 onChange={(e) => setOfficeAddress(e.target.value)}
+                autoComplete="street-address"
+                maxLength={ADDRESS_MAX}
                 enterKeyHint="next"
                 required
                 trailing={
@@ -294,6 +302,19 @@ export function FirmRegisterForm({
               />
             </RegField>
           </RegFieldGroup>
+          {/* THE PROOF OF THE OFFICE ADDRESS (9 December 2026), compulsory:
+              a reviewer has to be able to check where the firm works. */}
+          <UploadCard
+            t={t}
+            object="globe-pin"
+            title={mine.details.officeProofTitle}
+            body={mine.details.officeProofBody}
+            slot="address"
+            batchId={batchId}
+            value={officeProof}
+            onChange={setOfficeProof}
+            {...(errors.addressPath ? { error: errors.addressPath } : {})}
+          />
         </div>
       ),
     },

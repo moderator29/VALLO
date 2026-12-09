@@ -35,9 +35,9 @@ describe("which slots the reply offers", () => {
 });
 
 describe("what the reviewer's note names", () => {
-  it("reads the note the review screen writes for a missing ID and selfie", () => {
+  it("reads the note the review screen writes for a missing ID, selfie and proof of address", () => {
     const rows = documentChecklist({ supplyRole: "agent", type: "individual", ownershipDocument: null, associationProof: null, documents: [] });
-    expect(kindsNamedIn(missingDocumentsMessage(rows))).toEqual(["identity", "selfie"]);
+    expect(kindsNamedIn(missingDocumentsMessage(rows))).toEqual(["identity", "selfie", "address"]);
   });
 
   it("reads a reviewer's own words", () => {

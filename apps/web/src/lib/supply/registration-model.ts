@@ -226,6 +226,34 @@ export function associationReady(
   return false;
 }
 
+/* ------------------------------------------------- where they live or work */
+
+/**
+ * AN ADDRESS, AND A PAPER THAT PROVES IT, FROM ALL THREE FORMS (9 December
+ * 2026, the founder: "I need the address field to be compulsory and a
+ * document to prove the address, because all of them don't put address and
+ * location").
+ *
+ * The agent and the owner give their own home address; the firm gives its
+ * office. Each sends one proof of address, filed as `address` in
+ * `agent_documents`, and the review screen expects it from every role
+ * (`expectedKinds` in `lib/admin/application-documents.ts`).
+ *
+ * The bounds and the refusal live here, client safe, so the screen's gate and
+ * the server's schema cannot disagree about what counts as an address.
+ */
+export const ADDRESS_MIN = 8;
+
+export const ADDRESS_MAX = 240;
+
+export const ADDRESS_PROOF_REQUIRED =
+  "Upload a utility bill, bank statement or tenancy agreement from the last 3 months that shows this address.";
+
+/** Whether the text is long enough to be an address a reviewer can check. */
+export function addressReady(address: string): boolean {
+  return address.trim().length >= ADDRESS_MIN;
+}
+
 /* ------------------------------------------------------------- the fees */
 
 /**
@@ -369,6 +397,11 @@ export const FIELD_STEP: Record<string, number> = {
   nin: 1,
   idPath: 1,
   selfiePath: 1,
+  /* The agent's home address and its proof sit on "Prove who you are",
+     beside the state and local government (9 December 2026). The owner and
+     the firm draw theirs on screen one (`ROLE_FIELD_STEP`). */
+  residentialAddress: 1,
+  addressPath: 1,
   associationProof: 1,
   principalEmail: 1,
   letterPath: 1,
@@ -390,7 +423,8 @@ export const FIELD_STEP: Record<string, number> = {
  * person on a screen without the field and without the message.
  */
 export const ROLE_FIELD_STEP: Partial<Record<RegisterRole, Record<string, number>>> = {
-  owner: { nin: 0 },
+  owner: { nin: 0, residentialAddress: 0, addressPath: 0 },
+  firm: { addressPath: 0 },
 };
 
 export function earliestStep(

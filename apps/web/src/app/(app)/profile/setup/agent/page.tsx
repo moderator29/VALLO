@@ -3,7 +3,9 @@ import { requireSignedInPage } from "@/lib/actions/signed-in-page";
 import { getDictionary, type Locale } from "@vallo/i18n";
 import { getLocale } from "@/lib/locale";
 import { AgentRegisterForm } from "@/components/supply/AgentRegisterForm";
-import { forRegister } from "@/components/supply/supply-copy";
+import { forAgent } from "@/components/supply/supply-copy";
+import { listStates } from "@/lib/places/queries";
+import type { StateOption } from "@/lib/places/reference";
 import { OpenApplicationNotice } from "@/components/supply/OpenApplicationNotice";
 import { readMyApplication } from "@/lib/agent/application-status";
 import { isOpenApplication } from "@/lib/agent/open-application";
@@ -28,14 +30,17 @@ export const metadata: Metadata = {
  *
  * The locale comes down with the page because the fee screen formats both a
  * percentage and a naira figure, and neither may be built out of strings.
+ * The 37 states come down with it too (9 December 2026), for the home address
+ * pickers on screen two, the same way the owner's page hands them over.
  */
 export default async function AgentRegistrationPage() {
   await requireSignedInPage("/profile/setup/agent");
-  const [locale, mine, otherSide]: [
+  const [locale, mine, otherSide, states]: [
     Locale,
     Awaited<ReturnType<typeof readMyApplication>>,
     Awaited<ReturnType<typeof myOtherSideHeld>>,
-  ] = await Promise.all([getLocale(), readMyApplication(), myOtherSideHeld("agent")]);
+    StateOption[],
+  ] = await Promise.all([getLocale(), readMyApplication(), myOtherSideHeld("agent"), listStates()]);
   const t = getDictionary(locale);
 
   /* One account, one side: an owner's account does not become an agent's. */
@@ -66,5 +71,5 @@ export default async function AgentRegistrationPage() {
      its title row. It steps back through the form, and from the first screen
      it leaves to this route's declared parent, `/profile/setup`
      (`RegisterShell`). */
-  return <AgentRegisterForm t={forRegister(t)} locale={locale} />;
+  return <AgentRegisterForm t={forAgent(t)} locale={locale} states={states} />;
 }

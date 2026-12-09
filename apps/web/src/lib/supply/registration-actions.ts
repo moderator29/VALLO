@@ -100,6 +100,9 @@ const DOCUMENT_KINDS = {
      the registration rather than a listing (pending migration
      20261013120000 lets an ownership document name its application). */
   ownershipPath: "ownership",
+  /* The proof of address all three forms now require (9 December 2026): the
+     home of an owner or an agent, the office of a firm. */
+  addressPath: "address",
 } as const;
 
 export async function submitSupplyRegistration(
@@ -287,9 +290,11 @@ function rowFor(
       type: "individual" as const,
       full_name: value.fullName,
       phone: normalisePhone(value.phone) ?? value.phone,
-      /* Where they OWN, not where they sleep. `residential_address` is left
-         null rather than filled with a property's address, and the column
-         comment on the migration says so. */
+      /* Their own home address, which the form asks for separately from
+         the property (9 December 2026). It used to be left null. */
+      residential_address: value.residentialAddress,
+      /* Where they OWN, not where they sleep: the state, local government
+         and area are the property's, as the migration's comment says. */
       state_code: value.stateCode,
       city: value.lgaCode,
       area: value.area === "" ? null : (value.area ?? null),
@@ -306,6 +311,12 @@ function rowFor(
       full_name: value.fullName,
       phone: normalisePhone(value.phone) ?? value.phone,
       years_experience: value.experience,
+      /* Where the agent lives (9 December 2026), stored as the owner form
+         stores a place: the local government's code in `city`. */
+      residential_address: value.residentialAddress,
+      state_code: value.stateCode,
+      city: value.lgaCode,
+      area: value.area === "" ? null : (value.area ?? null),
       id_type: value.nin ? "nin" : null,
       id_number: value.nin === "" ? null : (value.nin ?? null),
       /* Null stays null. A fee nobody declared is not a fee of nothing. */

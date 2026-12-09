@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 const read = (name: string) => readFileSync(join(__dirname, name), "utf8");
 
 function screenOneRule(source: string): string {
-  const match = source.match(/if \(step === 0\) return ([^;]*);/);
+  const match = source.match(/if \(step === 0\)\s*(?:\{\s*)?return([\s\S]*?);/);
   if (!match?.[1]) throw new Error("no screen-one rule found");
   return match[1];
 }
@@ -22,7 +22,7 @@ describe("registration screens wait only for their own fields", () => {
   it("the agent's first screen does not wait for the NIN, the second does", () => {
     const source = read("AgentRegisterForm.tsx");
     expect(screenOneRule(source)).not.toMatch(/\bnin\b/);
-    expect(source).toMatch(/if \(step === 1\) return !\/\^\\d\{11\}\$\/\.test\(nin\.trim\(\)\);/);
+    expect(rules(gateBody(source)).get(1)).toContain("!/^\\d{11}$/.test(nin.trim())");
   });
 
   it("the owner's NIN box is on the first screen, where its rule is", () => {
@@ -76,6 +76,11 @@ const FORMS: FormSpec[] = [
       phone: ["onChange={setPhone}", "phone"],
       experience: ["setExperience(", "experience"],
       nin: ["setNin(", "nin"],
+      /* Where the agent lives and its proof (9 December 2026). */
+      residentialAddress: ["setResidentialAddress(", "residentialAddress"],
+      stateCode: ["setStateCode(", "stateCode"],
+      lgaCode: ["onChange={setLgaCode}", "lgaCode"],
+      addressDoc: ["onChange={setAddressDoc}", "addressPath"],
       acceptTerms: ["onTerms={setAcceptTerms}", "acceptTerms"],
       acceptPay: ["onPay={setAcceptPay}", "acceptPayOnVallo"],
     },
@@ -88,6 +93,9 @@ const FORMS: FormSpec[] = [
       fullName: ["setFullName(", "fullName"],
       phone: ["onChange={setPhone}", "phone"],
       nin: ["setNin(", "nin"],
+      /* The owner's own home and its proof, on screen one (9 December 2026). */
+      residentialAddress: ["setResidentialAddress(", "residentialAddress"],
+      addressDoc: ["onChange={setAddressDoc}", "addressPath"],
       stateCode: ["setStateCode(", "stateCode"],
       lgaCode: ["onChange={setLgaCode}", "lgaCode"],
       held: ["setHeld(", "ownershipDocument"],
@@ -104,6 +112,7 @@ const FORMS: FormSpec[] = [
       businessName: ["setBusinessName(", "businessName"],
       rcNumber: ["setRcNumber(", "rcNumber"],
       officeAddress: ["setOfficeAddress(", "officeAddress"],
+      officeProof: ["onChange={setOfficeProof}", "addressPath"],
       proof: ["setProof(", "associationProof"],
       principalEmail: ["setPrincipalEmail(", "principalEmail"],
       letter: ["onChange={setLetter}", "letterPath"],
@@ -207,5 +216,28 @@ describe("the phone gate is the server's own rule", () => {
     expect(normalisePhone("803 123 4567")).toBe("+2348031234567");
     expect(normalisePhone("0803 12")).toBeNull();
     expect(normalisePhone("")).toBeNull();
+  });
+});
+
+describe("the address and its proof hold Continue on the screen that draws them (9 December 2026)", () => {
+  it("each form's gate names the address and the uploaded proof", () => {
+    const agent = rules(gateBody(read("AgentRegisterForm.tsx"))).get(1) ?? "";
+    expect(agent).toContain("addressReady(residentialAddress)");
+    expect(agent).toContain('stateCode === ""');
+    expect(agent).toContain('lgaCode === ""');
+    expect(agent).toContain("!addressDoc");
+    const owner = rules(gateBody(read("OwnerRegisterForm.tsx"))).get(0) ?? "";
+    expect(owner).toContain("addressReady(residentialAddress)");
+    expect(owner).toContain("!addressDoc");
+    const firm = rules(gateBody(read("FirmRegisterForm.tsx"))).get(0) ?? "";
+    expect(firm).toContain("addressReady(officeAddress)");
+    expect(firm).toContain("!officeProof");
+  });
+
+  it("files every proof under the `address` slot", () => {
+    for (const file of ["AgentRegisterForm.tsx", "OwnerRegisterForm.tsx", "FirmRegisterForm.tsx"]) {
+      expect(read(file)).toContain('slot="address"');
+      expect(read(file)).toContain('addressPath: ');
+    }
   });
 });
